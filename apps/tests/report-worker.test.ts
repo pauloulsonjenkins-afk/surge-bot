@@ -11,6 +11,8 @@ import { setCustomSegments } from "../src/server/segments";
 import { runReport, isReportName } from "../src/server/reports";
 import { reportWorkerReady, reportWorkerStatus, startReportWorker, stopReportWorker, workerReport } from "../src/server/report-client";
 import { cachedReportVia, clearReportCache } from "../src/server/report-cache";
+import { refreshLeagueFormOffThread, storedBacktest, workOutLeagueForm } from "../src/server/league-form";
+import { getStoredLeagueForm } from "../src/inplayguru/league-form";
 
 const dir = mkdtempSync(join(tmpdir(), "goalbrew-worker-"));
 const dbPath = join(dir, "engine.db");
@@ -85,6 +87,18 @@ test("results settled after the worker started show in its next report", async (
   assert.notDeepEqual(fresh.strategies, before);
 });
 
+test("the hourly league form is worked out on the worker, the same as on the engine's thread, and stored by the engine", async () => {
+  const now = new Date("2026-11-28T12:00:00.000Z");
+  const done = reportWorkerStatus().done;
+  const form = await refreshLeagueFormOffThread(db, now);
+  assert.equal(reportWorkerStatus().done, done + 1, "worked out on the worker");
+  const here = JSON.parse(JSON.stringify(workOutLeagueForm(db, now)));
+  assert.ok(Object.keys(here.form.strategies).length > 0, "there is a form to compare");
+  assert.deepEqual(form, here.form);
+  assert.deepEqual(getStoredLeagueForm(db), here.form, "stored by the engine");
+  assert.deepEqual(storedBacktest(db), { at: now.toISOString(), strategies: here.backtest });
+});
+
 test("a report the worker can't do is refused, and the page still gets its report from the engine's thread", async () => {
   await assert.rejects(workerReport("nope" as never, [], db.resultsVersion()), /No report called/);
   clearReportCache(db);
@@ -95,6 +109,10 @@ test("a report the worker can't do is refused, and the page still gets its repor
 test("stopped: reports carry on from the engine's own thread", async () => {
   await stopReportWorker();
   assert.equal(reportWorkerReady(), false);
+  const now = new Date("2026-11-28T13:00:00.000Z");
+  const form = await refreshLeagueFormOffThread(db, now);
+  assert.equal(form?.at, now.toISOString(), "the league form too");
+  assert.deepEqual(getStoredLeagueForm(db), form);
   clearReportCache(db);
   const body = await cachedReportVia(db, "strategies:null", "strategies", [null]);
   assert.deepEqual(steady(body).strategies, steady(runReport(db, "strategies", [null])).strategies);

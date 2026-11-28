@@ -10,6 +10,7 @@ import { leagueIdentity, RECORD_FROM, type EngineDb } from "../storage/engine-db
 import { pricingInputs, settledSince, type ResultRow } from "./winloss";
 import { GREEN_FROM, PROVEN_FROM, getStoredLeagueForm, levelOf, passesLeagueFilter, saveStoredLeagueForm, type LeagueFilter, type LeagueForm, type LeagueLevel, type StoredLeagueForm } from "../inplayguru/league-form";
 import { log } from "./log";
+import { reportWorkerReady, workerReport } from "./report-client";
 
 interface Tally {
   counted: number;
@@ -63,22 +64,65 @@ export function computeLeagueForm(db: EngineDb, rows?: ResultRow[], now = new Da
   return { at: now.toISOString(), strategies, names };
 }
 
-/** Works the form out and stores it for the bet feed and notifications. Never throws. */
+export interface LeagueFormWork {
+  form: StoredLeagueForm;
+  backtest: Record<string, Record<LeagueFilter, FilterBacktest>>;
+}
+
+/** The form and its backtest, worked out from the database without writing anything (the report worker runs this too). */
+export function workOutLeagueForm(db: EngineDb, now = new Date()): LeagueFormWork {
+  const rows = settledSince(db, null);
+  return { form: computeLeagueForm(db, rows, now), backtest: leagueFilterBacktest(db, rows) };
+}
+
+/** Stores the form for the bet feed and notifications, with its backtest. On the engine's thread only: the worker never writes. */
+function storeLeagueForm(db: EngineDb, work: LeagueFormWork, ms: number, where: string): void {
+  saveStoredLeagueForm(db, work.form);
+  db.setSetting(BACKTEST_KEY, JSON.stringify({ at: work.form.at, strategies: work.backtest }));
+  const counts = { proven: 0, green: 0, red: 0 };
+  for (const byLeague of Object.values(work.form.strategies)) for (const f of Object.values(byLeague)) if (f.level !== "grey") counts[f.level]++;
+  log.info(`League form: ${counts.proven} proven, ${counts.green} green, ${counts.red} red strategy-in-league records (${ms} ms, ${where}).`);
+}
+
+/** Works the form out on this thread and stores it. Never throws. */
 export function refreshLeagueForm(db: EngineDb, now = new Date()): StoredLeagueForm | null {
   try {
     const t0 = Date.now();
-    const rows = settledSince(db, null);
-    const form = computeLeagueForm(db, rows, now);
-    saveStoredLeagueForm(db, form);
-    db.setSetting(BACKTEST_KEY, JSON.stringify({ at: now.toISOString(), strategies: leagueFilterBacktest(db, rows) }));
-    const counts = { proven: 0, green: 0, red: 0 };
-    for (const byLeague of Object.values(form.strategies)) for (const f of Object.values(byLeague)) if (f.level !== "grey") counts[f.level]++;
-    log.info(`League form: ${counts.proven} proven, ${counts.green} green, ${counts.red} red strategy-in-league records (${Date.now() - t0} ms).`);
-    return form;
+    const work = workOutLeagueForm(db, now);
+    storeLeagueForm(db, work, Date.now() - t0, "engine thread");
+    return work.form;
   } catch (err) {
     log.warn(`League form failed: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
+}
+
+/**
+ * The same, worked out on the report worker when it's running, so the engine's thread isn't held while it's done
+ * (5.5 s each hour on the live data, the longest stall left; stall tracking, 28 Nov 2026). Falls back to this thread
+ * if the worker is off, fails or is slow. Never throws.
+ */
+export async function refreshLeagueFormOffThread(db: EngineDb, now = new Date()): Promise<StoredLeagueForm | null> {
+  if (reportWorkerReady()) {
+    const t0 = Date.now();
+    let work: LeagueFormWork | null = null;
+    try {
+      work = (await workerReport("league-form", [now.toISOString()], db.resultsVersion())) as unknown as LeagueFormWork;
+    } catch (err) {
+      log.warn(`League form on the report worker failed, so it's worked out on the engine's thread: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    // Worked out: a failure to store it (a deploy's hand-over refuses writes) isn't a reason to work it out again here.
+    if (work) {
+      try {
+        storeLeagueForm(db, work, Date.now() - t0, "report worker");
+        return work.form;
+      } catch (err) {
+        log.warn(`League form failed: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+    }
+  }
+  return refreshLeagueForm(db, now);
 }
 
 const BACKTEST_KEY = "league_form_backtest";

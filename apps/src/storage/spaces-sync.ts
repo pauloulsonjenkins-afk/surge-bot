@@ -42,7 +42,8 @@
  *           the lease back and takes changes again.
  */
 import { GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dirname, posix } from "node:path";
 import type { SpacesConfig } from "../server/server-env";
 import type { EngineDb } from "./engine-db";
@@ -552,7 +553,8 @@ export class BackupScheduler {
       mkdirSync(dirname(this.snapshotPath), { recursive: true });
       if (existsSync(this.snapshotPath)) rmSync(this.snapshotPath);
       await this.db.snapshotTo(this.snapshotPath);
-      const bytes = readFileSync(this.snapshotPath);
+      // Read off the engine's thread: readFileSync held it for 0.3-0.4 s on every backup (stall tracking, 28 Nov 2026).
+      const bytes = await readFile(this.snapshotPath);
 
       await this.sync.upload(this.sync.liveKey, bytes);
 

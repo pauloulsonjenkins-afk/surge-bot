@@ -31,7 +31,7 @@ import { startHistoryRefresh } from "../history/football-data";
 import { startDailyTips } from "./daily-tips";
 import { notifyAdvice } from "./strategy-advice";
 import { notifyLeagueMilestones } from "./league-returns";
-import { refreshLeagueForm } from "./league-form";
+import { refreshLeagueFormOffThread } from "./league-form";
 import { startEdge } from "../edge/edge";
 import { priceEdgeNow, startEdgePrices } from "../edge/edge-prices";
 import { startValueSettling } from "../edge/value-strategy";
@@ -212,11 +212,11 @@ async function main(): Promise<void> {
     } catch (err) {
       log.warn(`Golden finder failed: ${err instanceof Error ? err.message : String(err)}`);
     }
-    timed("league form", () => refreshLeagueForm(db));
+    void refreshLeagueFormOffThread(db);
   }, 3_600_000);
   analysisCheck.unref();
   // And once soon after start, so a new deploy doesn't wait an hour for it (a stored copy is used meanwhile).
-  setTimeout(() => refreshLeagueForm(db), 90_000).unref();
+  setTimeout(() => void refreshLeagueFormOffThread(db), 90_000).unref();
 
   // Reads your bets from Betfair (read only) so the site knows within a minute whether a sent pick was placed.
   startBetfairPoller(db);
