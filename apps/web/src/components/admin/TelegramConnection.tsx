@@ -332,20 +332,29 @@ export default function TelegramConnection() {
           >
             Submit code
           </button>
-          <div className="pt-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void resendBySms()}
-              className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink disabled:opacity-50"
-            >
-              No code? Send it by text message instead
-            </button>
-            <p className="mt-1 text-xs text-ink-muted">
-              Wait a minute for it first. This starts again and cancels the code already sent
-              {codeNext ? `; Telegram says asking again sends it by ${codeNext}` : ""}.
-            </p>
-          </div>
+          {codeNext ? (
+            <div className="pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void resendBySms()}
+                className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink disabled:opacity-50"
+              >
+                No code? Send it another way
+              </button>
+              <p className="mt-1 text-xs text-ink-muted">
+                Wait a minute for it first. Telegram says asking again sends it by {codeNext}. This starts again and cancels the code already sent.
+              </p>
+            </div>
+          ) : (
+            // Telegram offers no other way (28 Nov 2026: asking for a text message only got SEND_CODE_UNAVAILABLE).
+            codeSentTo && (
+              <p className="pt-2 text-xs text-ink-muted">
+                Telegram offers no other way for this account. Open the Telegram app, search for “Telegram” (the official chat with a
+                blue tick, which may be muted or archived), and use the newest “Login code” there.
+              </p>
+            )
+          )}
         </div>
       ) : status === "awaiting_password" ? (
         <div className="mt-4 space-y-2">

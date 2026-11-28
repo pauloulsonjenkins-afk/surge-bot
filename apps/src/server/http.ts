@@ -1983,6 +1983,8 @@ function telegramLoginError(raw: string): string {
   if (/PHONE_NUMBER_INVALID/.test(raw)) return `Telegram doesn't recognise that phone number. Use the international format, e.g. +447700900123. (${raw})`;
   if (/PHONE_CODE_INVALID/.test(raw)) return `That code isn't right. Type the latest code Telegram sent. (${raw})`;
   if (/PHONE_CODE_EXPIRED/.test(raw)) return `That code has expired. Start again to get a new one. (${raw})`;
+  if (/SEND_CODE_UNAVAILABLE/.test(raw))
+    return `Telegram won't send the code any other way for this account: it only goes to your Telegram app (the chat called “Telegram”). Press Log in once and use the newest code there. (${raw})`;
   if (/PASSWORD_HASH_INVALID/.test(raw)) return `That two-step verification password isn't right. Try again. (${raw})`;
   return raw;
 }
