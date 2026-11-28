@@ -1000,6 +1000,10 @@ export class EngineDb {
       -- (unplacedAlertTimes) read only these rows: without an index each walked the whole table, a few hundred ms.
       CREATE INDEX IF NOT EXISTS idx_live_picks_sim_at ON live_picks (sim_at) WHERE sim_at IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_live_picks_unplaced_alert ON live_picks (unplaced_alert_at) WHERE unplaced_alert_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_live_picks_unplaced_cleared ON live_picks (unplaced_cleared_at) WHERE unplaced_cleared_at IS NOT NULL;
+      -- Picks not (yet) marked as on Betfair: markBetPicksOnExchange looks for a bet among these on every poll, and without
+      -- it read the whole row of every pick that ever had a bet.
+      CREATE INDEX IF NOT EXISTS idx_live_picks_not_on ON live_picks (exchange) WHERE exchange IS NULL OR exchange <> 'on';
 
       -- Direct betting (betfair/direct.ts): one row per pick it has looked at, so a pick is never placed twice.
       CREATE TABLE IF NOT EXISTS direct_bets (
@@ -1952,7 +1956,7 @@ export class EngineDb {
   markBetPicksOnExchange(): number {
     const r = this.db
       .prepare(
-        `UPDATE live_picks SET exchange = 'on',
+        `UPDATE live_picks INDEXED BY idx_live_picks_not_on SET exchange = 'on',
            exchange_event = (SELECT b.event FROM betfair_bets b WHERE b.pick_id = live_picks.id ORDER BY b.placed_at LIMIT 1)
          WHERE id IN (SELECT pick_id FROM betfair_bets WHERE pick_id IS NOT NULL) AND (exchange IS NULL OR exchange <> 'on')`,
       )
