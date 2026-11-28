@@ -14,14 +14,18 @@ interface TelegramLoginStatus {
   sessionString: string | null;
   /** Whether the engine is reading alerts now, and when it last stored one (missing on an older engine). */
   listener?: { watching: string | null; lastAlertAt: string | null };
+  /** Where Telegram says it sent the code, and how asking again would send it (missing on an older engine). */
+  codeSentTo?: string | null;
+  codeNext?: string | null;
 }
 
 /** The engine's Telegram sign-in steps wait on Telegram itself, so they get longer than the usual 8 s. */
 const post = <T>(path: string, body: unknown) => engineCall<T>(path, "Telegram sign-in", { method: "POST", body, timeoutMs: 15_000 });
 const get = <T>(path: string) => engineCall<T>(path, "Telegram sign-in", { timeoutMs: 15_000 });
 
-export function telegramLoginStart(phoneNumber: string): Promise<{ status: string }> {
-  return post("/internal/telegram/login/start", { phoneNumber });
+/** bySms asks Telegram for a text message; restart replaces a sign-in still waiting for its code (its number is reused). */
+export function telegramLoginStart(phoneNumber: string, opts: { bySms?: boolean; restart?: boolean } = {}): Promise<{ status: string }> {
+  return post("/internal/telegram/login/start", { phoneNumber, bySms: opts.bySms === true, restart: opts.restart === true });
 }
 
 export function telegramSubmitCode(code: string): Promise<{ status: string; accepted: boolean }> {

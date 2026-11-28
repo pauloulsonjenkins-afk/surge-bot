@@ -11,8 +11,10 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const phoneNumber = typeof body?.phoneNumber === "string" ? body.phoneNumber : "";
-    if (!phoneNumber) return NextResponse.json({ error: "phoneNumber is required." }, { status: 400 });
-    return NextResponse.json(await telegramLoginStart(phoneNumber));
+    const restart = body?.restart === true;
+    // Starting again (to have the code sent another way) may leave the number out: the engine reuses the waiting one's.
+    if (!phoneNumber && !restart) return NextResponse.json({ error: "phoneNumber is required." }, { status: 400 });
+    return NextResponse.json(await telegramLoginStart(phoneNumber, { bySms: body?.bySms === true, restart }));
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: engineErrorStatus(err) });
   }

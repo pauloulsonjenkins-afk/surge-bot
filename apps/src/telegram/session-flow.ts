@@ -27,13 +27,23 @@ class LoginFlowState {
   sessionString: string | null = null;
   /** When the current attempt began (ms), so one that has hung can be replaced. */
   startedAt = 0;
+  /** Counts attempts, so a replaced attempt's late callbacks leave the new one alone. */
+  attempt = 0;
+  /** The number the current attempt signs in, so "send it another way" works after the page is reloaded. Never shown. */
+  phoneNumber: string | null = null;
+  /** Where Telegram says it sent the code, and how asking again would send it (telegram/sent-code.ts). */
+  codeSentTo: string | null = null;
+  codeNext: string | null = null;
   private pending: PendingResolvers = {};
 
   reset(): void {
+    this.attempt++;
     this.startedAt = Date.now();
     this.status = "idle";
     this.error = null;
     this.sessionString = null;
+    this.codeSentTo = null;
+    this.codeNext = null;
     this.pending = {};
   }
 

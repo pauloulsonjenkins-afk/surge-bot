@@ -49,6 +49,8 @@ interface StatusReply {
   error: string | null;
   sessionString: string | null;
   listener?: { watching: string | null; lastAlertAt: string | null };
+  codeSentTo?: string | null;
+  codeNext?: string | null;
 }
 
 /** DigitalOcean's page for the engine's settings, where TELEGRAM_SESSION is kept. */
@@ -112,6 +114,9 @@ export default function TelegramConnection() {
   // Whether the engine is reading alerts now (from its saved session), so a working connection isn't shown as a login form.
   const [listener, setListener] = useState<{ watching: string | null; lastAlertAt: string | null } | null>(null);
   const [relogin, setRelogin] = useState(false);
+  // Where Telegram says it sent the code, and how asking again would send it.
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
+  const [codeNext, setCodeNext] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Polls the engine's sign-in until it's logged in or failed. Only setters and a ref, so the first effect can call it.
@@ -123,6 +128,8 @@ export default function TelegramConnection() {
         if (!data.status) return;
         setStatus(data.status);
         setError(data.error ?? null);
+        setCodeSentTo(data.codeSentTo ?? null);
+        setCodeNext(data.codeNext ?? null);
         if (data.sessionString) setSessionString(data.sessionString);
         if (data.status === "logged_in" || data.status === "error") {
           if (pollRef.current) clearInterval(pollRef.current);
@@ -184,6 +191,22 @@ export default function TelegramConnection() {
       } else {
         setError(err instanceof Error ? err.message : "Failed to start login.");
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The code didn't come: start again, asking Telegram for a text message (it replaces the sign-in waiting for its code).
+  async function resendBySms() {
+    setBusy(true);
+    setError(null);
+    setCodeSentTo(null);
+    try {
+      await postJson("/api/admin/telegram/login/start", { phoneNumber, bySms: true, restart: true });
+      setStatus("connecting");
+      startPolling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't ask for a text message.");
     } finally {
       setBusy(false);
     }
@@ -294,7 +317,7 @@ export default function TelegramConnection() {
       ) : status === "awaiting_code" ? (
         <div className="mt-4 space-y-2">
           <label className="block text-sm text-ink-muted">
-            Code sent to your Telegram app (a message from “Telegram”). If several came, use the newest.
+            {codeSentTo ? <>Telegram says it sent the code to {codeSentTo}.</> : "Telegram is sending a code."} If several came, use the newest.
           </label>
           <input
             value={code}
@@ -309,6 +332,20 @@ export default function TelegramConnection() {
           >
             Submit code
           </button>
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void resendBySms()}
+              className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink disabled:opacity-50"
+            >
+              No code? Send it by text message instead
+            </button>
+            <p className="mt-1 text-xs text-ink-muted">
+              Wait a minute for it first. This starts again and cancels the code already sent
+              {codeNext ? `; Telegram says asking again sends it by ${codeNext}` : ""}.
+            </p>
+          </div>
         </div>
       ) : status === "awaiting_password" ? (
         <div className="mt-4 space-y-2">

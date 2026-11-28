@@ -93,6 +93,7 @@ import { directExportCsv, directIsLive, directReadiness, effectiveMode, getDirec
 import { createTelegramClient } from "../telegram/client";
 import { listChats } from "../telegram/chat-list";
 import { loginFlow } from "../telegram/session-flow";
+import { describeNextCode, describeSentCode } from "../telegram/sent-code";
 import { getListenerStatus, startTelegramListener } from "../telegram/listener";
 import { telegramHealth } from "./telegram-watchdog";
 import { computeStopLoss, forgetStopLoss, saveStopLossRule } from "../inplayguru/stop-loss";
@@ -1792,14 +1793,18 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       const apiId = Number(apiIdRaw);
       const body = await readJsonBody(req);
       log.info("Parsed request body for Telegram login start.");
-      const phoneNumber = typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "";
+      // restart: the page's "send it by text message instead", which replaces the attempt waiting for its code (and may
+      // leave the number out after a reload: the waiting attempt's is used). bySms: ask Telegram for a text message.
+      const restart = body.restart === true;
+      const bySms = body.bySms === true;
+      const phoneNumber = (typeof body.phoneNumber === "string" ? body.phoneNumber.trim() : "") || (restart ? (loginFlow.phoneNumber ?? "") : "");
       if (!phoneNumber) {
         send(res, 400, { error: "phoneNumber is required." });
         return;
       }
       // One attempt at a time, but one that has hung for 3 minutes (no code typed, or Telegram never answered) is replaced.
       const inProgress = loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password";
-      if (inProgress && Date.now() - loginFlow.startedAt > 3 * 60_000) {
+      if (inProgress && (restart || Date.now() - loginFlow.startedAt > 3 * 60_000)) {
         void activeTelegramClient?.disconnect().catch(() => {});
         activeTelegramClient = null;
       } else if (inProgress) {
@@ -1808,8 +1813,10 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       }
 
       loginFlow.reset();
+      loginFlow.phoneNumber = phoneNumber;
       loginFlow.status = "connecting";
-      log.info("About to send 'started' response for Telegram login.");
+      const mine = loginFlow.attempt;
+      log.info(`About to send 'started' response for Telegram login${bySms ? " (code by text message)" : ""}.`);
       // Reply immediately, before touching GramJS: client.start() does real
       // synchronous crypto/key-exchange work the instant it's called, which
       // was delaying this response long enough for DigitalOcean's own proxy
@@ -1820,16 +1827,33 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       setImmediate(() => {
         const client = createTelegramClient(apiId, apiHash);
         activeTelegramClient = client;
+        // Notes where Telegram sent the code, for the page: GramJS's start() keeps it to itself, and "sent to your
+        // Telegram app" was assumed, so a code sent elsewhere (or nowhere) looked like one that never came (28 Nov 2026).
+        const invoke = client.invoke.bind(client);
+        client.invoke = (async (request: Parameters<typeof invoke>[0], dcId?: number) => {
+          const result = await invoke(request, dcId);
+          const name = (request as { className?: string }).className;
+          if (loginFlow.attempt === mine && (name === "auth.SendCode" || name === "auth.ResendCode")) {
+            loginFlow.codeSentTo = describeSentCode(result);
+            loginFlow.codeNext = describeNextCode(result);
+            const type = (result as { type?: { className?: string } }).type?.className ?? "none";
+            log.info(`Telegram sent the login code by ${type}.`);
+          }
+          return result;
+        }) as typeof client.invoke;
 
         client
           .start({
             phoneNumber: async () => phoneNumber,
+            forceSMS: bySms,
             phoneCode: async () => loginFlow.waitForCode(),
             password: async () => loginFlow.waitForPassword(),
             // GramJS calls this on every refusal and, unless told to stop, quietly tries again, which left the admin page
             // on "Connecting..." for ever. A wrong code or password may be typed again; anything else ends the attempt
             // and its reason is shown on the page.
             onError: async (err) => {
+              // A replaced attempt: stop it quietly, leaving the new one's state alone.
+              if (loginFlow.attempt !== mine) return true;
               log.error(`Telegram login error: ${err.message}`);
               const retry = /PHONE_CODE_INVALID|PASSWORD_HASH_INVALID/.test(err.message);
               loginFlow.error = telegramLoginError(err.message);
@@ -1839,11 +1863,19 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
             },
           })
           .then(() => {
+            if (loginFlow.attempt !== mine) {
+              void client.disconnect().catch(() => {});
+              return;
+            }
             const sessionString = client.session.save() as unknown as string;
             loginFlow.succeed(sessionString);
             log.info("Telegram login succeeded; session string ready to save as TELEGRAM_SESSION.");
           })
           .catch((err) => {
+            if (loginFlow.attempt !== mine) {
+              void client.disconnect().catch(() => {});
+              return;
+            }
             // Keep the reason onError already gave (the catch then only sees GramJS's "AUTH_USER_CANCEL").
             if (loginFlow.status !== "error") loginFlow.fail(telegramLoginError(err instanceof Error ? err.message : String(err)));
             activeTelegramClient = null;
@@ -1882,6 +1914,9 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
         status: loginFlow.status,
         error: loginFlow.error,
         sessionString: loginFlow.sessionString,
+        // Where Telegram says it sent the code, and how asking again would send it (null until it has answered).
+        codeSentTo: loginFlow.codeSentTo,
+        codeNext: loginFlow.codeNext,
         // Whether alerts are being read now (from a saved session or a login here), and the last one stored.
         listener: getListenerStatus(),
       });
