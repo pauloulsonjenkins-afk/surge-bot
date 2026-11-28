@@ -132,11 +132,39 @@ export function clearReportCache(db: EngineDb): void {
 
 const inFlight = new WeakMap<EngineDb, Map<string, Promise<Record<string, unknown>>>>();
 
+/** Carries the last copy of a report past the step that keeps a fresh one (cachedReportVia). */
+class KeptCopy extends Error {
+  constructor(readonly body: Record<string, unknown>) {
+    super("the last copy");
+  }
+}
+
+/**
+ * A report worked out now, not taken from the cache: the reply to a change made from the admin site, which the page
+ * shows as the saved state. On the report worker when it is running; if the worker fails, here, since the change is
+ * already saved and the page needs its figures (changes are rare: the owner's own saves).
+ */
+export async function freshReportVia(db: EngineDb, name: ReportName, args: unknown[]): Promise<Record<string, unknown>> {
+  if (reportWorkerReady()) {
+    try {
+      return await workerReport(name, args, db.resultsVersion());
+    } catch (err) {
+      log.warn(`Report "${name}" after a change failed on the report worker, so it is worked out here: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return timed(`report ${name}`, () => runReport(db, name, args));
+}
+
 /**
  * cachedReport for a report in reports.ts, worked out on the report worker when it is running (report-client.ts), so
- * the engine's thread is not held while a page loads. The same rules for reuse as above. Without the worker, or if it
- * fails or is too slow, the report is worked out here on the engine's own thread, exactly as cachedReport does: the
- * worker can only make a page faster, never stop it loading.
+ * the engine's thread is not held while a page loads. The same rules for reuse as above. Without the worker, the report
+ * is worked out here on the engine's own thread, exactly as cachedReport does.
+ *
+ * If the worker fails or is too slow, the report is NOT worked out here instead (28 Nov 2026): what makes the worker slow
+ * (the whole container short of memory or disk) makes this thread slow too, and here it holds up alerts, bets and
+ * DigitalOcean's health check. The Sending page's report did that for 174 s and the engine was taken out of service. The
+ * last copy is shown if there is one; otherwise the page gets an error and asks again. Only a worker that has stopped
+ * (it restarts within seconds) sends a report back here, as when the worker is off.
  */
 export async function cachedReportVia(db: EngineDb, key: string, name: ReportName, args: unknown[], now = Date.now(), ttlMs = REPORT_TTL_MS): Promise<Record<string, unknown>> {
   if (!reportWorkerReady()) return cachedReport(db, key, () => runReport(db, name, args), now, ttlMs);
@@ -154,9 +182,19 @@ export async function cachedReportVia(db: EngineDb, key: string, name: ReportNam
     const already = flying!.get(key);
     if (already) return already;
     const p = workerReport(name, args, db.resultsVersion())
-      .catch((err: unknown) => {
-        log.warn(`Report "${name}" fell back to the engine's own thread: ${err instanceof Error ? err.message : String(err)}`);
-        return timed(`report ${key} (fallback)`, () => runReport(db, name, args));
+      .catch((err: unknown): Promise<Record<string, unknown>> | Record<string, unknown> => {
+        const why = err instanceof Error ? err.message : String(err);
+        if (!reportWorkerReady()) {
+          log.warn(`Report "${name}" is worked out on the engine's own thread while the report worker restarts: ${why}`);
+          return timed(`report ${key} (worker restarting)`, () => runReport(db, name, args));
+        }
+        const kept = cache.get(db)?.get(key);
+        if (kept) {
+          log.warn(`Report "${name}" failed on the report worker (${why}): the last copy is shown.`);
+          throw new KeptCopy(kept.body);
+        }
+        log.warn(`Report "${name}" failed on the report worker, and there is no copy to show: ${why}`);
+        throw new Error(`This page's figures are taking too long to work out. Try again in a minute. (${why})`);
       })
       .then((body) => {
         // Kept under the stamp read before it was asked for: if something changed meanwhile, the next view sees that.
@@ -165,6 +203,11 @@ export async function cachedReportVia(db: EngineDb, key: string, name: ReportNam
         m.set(key, { at: Date.now(), stamp, settings, body });
         if (m.size > 50) m.delete(m.keys().next().value as string);
         return body;
+      })
+      .catch((err: unknown) => {
+        // The last copy, as it was: not kept again as if it were new.
+        if (err instanceof KeptCopy) return err.body;
+        throw err;
       })
       .finally(() => flying!.delete(key));
     flying!.set(key, p);

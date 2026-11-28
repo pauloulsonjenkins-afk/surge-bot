@@ -10,7 +10,7 @@ import { recordSimBets, saveSendingSettings } from "../src/inplayguru/bet-feed";
 import { setCustomSegments } from "../src/server/segments";
 import { runReport, isReportName } from "../src/server/reports";
 import { reportWorkerReady, reportWorkerStatus, startReportWorker, stopReportWorker, workerReport } from "../src/server/report-client";
-import { cachedReportVia, clearReportCache } from "../src/server/report-cache";
+import { cachedReportVia, clearReportCache, freshReportVia, TODAY_TTL_MS } from "../src/server/report-cache";
 import { refreshLeagueFormOffThread, storedBacktest, workOutLeagueForm } from "../src/server/league-form";
 import { getStoredLeagueForm } from "../src/inplayguru/league-form";
 
@@ -97,6 +97,33 @@ test("the hourly league form is worked out on the worker, the same as on the eng
   assert.deepEqual(form, here.form);
   assert.deepEqual(getStoredLeagueForm(db), here.form, "stored by the engine");
   assert.deepEqual(storedBacktest(db), { at: now.toISOString(), strategies: here.backtest });
+});
+
+test("the Sending page's figures are the same from the worker as from the engine's thread", async () => {
+  for (const args of [
+    [false, false],
+    [true, false],
+  ] as const) {
+    const fromWorker = await workerReport("sending", [...args], db.resultsVersion());
+    assert.ok(Array.isArray(fromWorker.strategies) && (fromWorker.strategies as unknown[]).length > 0, "strategies listed");
+    assert.deepEqual(steady(fromWorker), steady(runReport(db, "sending", [...args])), JSON.stringify(args));
+  }
+  // After a change: worked out afresh, on the worker.
+  const done = reportWorkerStatus().done;
+  assert.deepEqual(steady(await freshReportVia(db, "sending", [false, false])), steady(runReport(db, "sending", [false, false])));
+  assert.equal(reportWorkerStatus().done, done + 1);
+});
+
+test("a report that fails on the worker is not worked out on the engine's thread: the last copy is shown, or the page is asked to try again", async () => {
+  clearReportCache(db);
+  // Nothing kept: an error that says to try again, not the report's own error from being run here.
+  await assert.rejects(cachedReportVia(db, "lf-test", "league-form", ["not a date"], Date.now(), TODAY_TTL_MS), /taking too long to work out\. Try again/);
+  // Kept, then out of date (a result came in): the worker fails, so the kept copy is shown as it was.
+  const good = await cachedReportVia(db, "lf-test", "league-form", ["2026-11-28T12:00:00.000Z"], Date.now(), TODAY_TTL_MS);
+  settle(db, 61, 62);
+  const shown = await cachedReportVia(db, "lf-test", "league-form", ["not a date"], Date.now(), TODAY_TTL_MS);
+  assert.deepEqual(shown, good);
+  clearReportCache(db);
 });
 
 test("a report the worker can't do is refused, and the page still gets its report from the engine's thread", async () => {

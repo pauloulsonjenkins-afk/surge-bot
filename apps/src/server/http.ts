@@ -97,14 +97,14 @@ import { loginFlow, qrLoginUrl } from "../telegram/session-flow";
 import { describeNextCode, describeSentCode } from "../telegram/sent-code";
 import { getListenerStatus, startTelegramListener } from "../telegram/listener";
 import { telegramHealth } from "./telegram-watchdog";
-import { computeStopLoss, forgetStopLoss, saveStopLossRule } from "../inplayguru/stop-loss";
+import { forgetStopLoss, saveStopLossRule } from "../inplayguru/stop-loss";
 import { currentStake, getBank } from "../inplayguru/stake";
-import { addMatchName, betPickNow, pickSegments, strategyLabel, buildFeed, EXCHANGE_HOLD_MS, getSendingSettings, recordSimBets, saveSendingSettings } from "../inplayguru/bet-feed";
+import { addMatchName, betPickNow, pickSegments, strategyLabel, getSendingSettings, recordSimBets, saveSendingSettings } from "../inplayguru/bet-feed";
 import { getPublicView, setPublicView } from "./access-settings";
 import { handleUsersRoute } from "./users-routes";
 import { ALL_TIME, computeHitRateContext, computePickProfits, computeSinceModeReturns, computeSparks, computeStrategyEquity, computeStrategyForm, computeStrategyReturns, computeWinLoss, getWinLossSettings, saveWinLossSettings } from "./winloss";
 import { log } from "./log";
-import { cachedReport, cachedReportVia, clearReportCache, TODAY_TTL_MS } from "./report-cache";
+import { cachedReport, cachedReportVia, freshReportVia, clearReportCache, TODAY_TTL_MS } from "./report-cache";
 import { reportTimings } from "./report-timings";
 import { priceCheckReport } from "../betfair/price-check";
 import { liveBetCounter, moneyProblems, unconfirmed } from "./money-guard";
@@ -137,7 +137,7 @@ import { pickDetail } from "./pick-detail";
 import { historyStatus, leagueProfiles, loadHistory, SEASONS, testAwayLay } from "../history/football-data";
 import { getHorseImportStatus, listHorseBets, listHorseCourses, listHorseDays, parseOdds, RACECOURSES, saveHorseDay, saveHorseSuggestions, setHorseImportStatus, setHorseResult } from "./horses";
 import { computeReconcile, decodeCsv, importBetHistory, matchBets, zoneFromName } from "../betfair/reconcile";
-import { learnedNames, undoLearnedName } from "../betfair/name-learning";
+import { undoLearnedName } from "../betfair/name-learning";
 import { cornerMarketsSeen, getBetfairLinkStatus, getExchangeReader, pickPlacements, requestExchangeCheck, teamMarketsSeen } from "../betfair/exchange";
 import { checkLeague, coverageOfAlertLeagues, fixtureLeagueChecker, saveLeagueList, savedListCoverage, setLeagueOverride } from "../betfair/competitions";
 import { isUkDate, ukDayBounds } from "./uk-time";
@@ -339,6 +339,15 @@ let activeTelegramClient: TelegramClient | null = null;
  * Disconnects a session logged in from the admin's Telegram tab (main.ts: when a newer container takes over, and when
  * stopping). Two containers on one session at once make Telegram cancel it for good (AUTH_KEY_DUPLICATED).
  */
+/**
+ * Closes a sign-in client for good. GramJS's disconnect() alone leaves its update loop running, which reconnects it
+ * within seconds (28 Nov 2026: "Error: TIMEOUT at _updateLoop" from sign-ins already replaced), so destroy() first.
+ */
+async function closeTelegramClient(client: TelegramClient | null): Promise<void> {
+  if (!client) return;
+  await client.destroy().catch(() => client.disconnect().catch(() => {}));
+}
+
 export async function disconnectLoginClient(): Promise<void> {
   const client = activeTelegramClient;
   activeTelegramClient = null;
@@ -1652,63 +1661,17 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
           throw err;
         }
       }
-      // The page's figures, worked out at most every 10 seconds for a view: the preview of the bet feed reads every open pick, and
-      // each admin page asked for it every 15-60 s (0.7-1 s a time on the live data, 7 Nov 2026). A change (PUT) is read fresh.
-      const sendingBody = (): Record<string, unknown> => {
-      const settings = getSendingSettings(db);
-      const preview = buildFeed(db, { markSent: false, holdForExchangeMs: getBetfairLinkStatus().configured ? EXCHANGE_HOLD_MS : 0, direct: directIsLive(db) });
-      // Every strategy seen so far, so each one gets a switch even before it is turned on.
-      const stops = computeStopLoss(db);
-      // The same limits run on each strategy's simulated bets: "would have stopped" for Sim strategies.
-      const simStops = computeStopLoss(db, new Date(), "sim");
-      const counts = new Map(db.listStrategiesForAdmin().map((x) => [x.label.toLowerCase(), x]));
-      const seen = new Map<
-        string,
-        {
-          label: string;
-          market: string | null;
-          enabled: boolean;
-          stake: number | null;
-          stakePct: number | null;
-          stakeNow: number | null;
-          minOdds: number | null;
-          maxLayOdds: number | null;
-          alerts: number;
-          sent: number;
-          stopLoss: ReturnType<typeof computeStopLoss> extends Map<string, infer V> ? V | null : never;
-          simStopLoss: ReturnType<typeof computeStopLoss> extends Map<string, infer V> ? V | null : never;
-        }
-      >();
-      // Every strategy ever seen, whatever the Leagues page hides, so a switch can always be turned off.
-      for (const st of db.listStrategiesSeen()) {
-        const key = st.label.toLowerCase();
-        seen.set(key, {
-          label: st.label,
-          market: st.market,
-          enabled: settings.strategies[key] === true,
-          stake: settings.stakes[key] ?? null,
-          stakePct: settings.stakePct[key] ?? null,
-          // What a percentage stake comes to now, in pounds (null for a flat stake, or while the balance is unknown).
-          stakeNow: settings.stakePct[key] === undefined ? null : currentStake(db, settings, key),
-          minOdds: settings.minOdds[key] ?? null,
-          maxLayOdds: settings.maxLayOdds[key] ?? null,
-          alerts: counts.get(key)?.alerts ?? 0,
-          sent: counts.get(key)?.sent ?? 0,
-          stopLoss: stops.get(key) ?? null,
-          simStopLoss: simStops.get(key) ?? null,
-        });
-      }
-      return {
-        settings,
-        strategies: [...seen.values()],
-        // The Betfair balance percentage stakes work from (null until it has been read).
-        bank: getBank(db),
-        preview: { rows: preview.rows, skipped: preview.skipped.slice(-20), blockedReason: preview.blockedReason },
-        // Team names learned by themselves (name-learning.ts), newest first, with Undo on Betting -> Limits -> Match names.
-        learnedNames: learnedNames(db).slice(0, 20),
-      };
-      };
-      send(res, 200, req.method === "GET" ? cachedReport(db, "sending", sendingBody, Date.now(), TODAY_TTL_MS) : sendingBody());
+      // The page's figures (sending-report.ts), worked out on the report worker: on this thread they held up alerts, bets
+      // and the health check for 174 s (28 Nov 2026). Reused for up to 10 s between views. A change (PUT) is worked out
+      // afresh, and is the one that may fall back to this thread, since the page shows the saved state from its reply.
+      const sendingArgs = [getBetfairLinkStatus().configured, directIsLive(db)];
+      send(
+        res,
+        200,
+        req.method === "GET"
+          ? await cachedReportVia(db, `sending:${sendingArgs.join(":")}`, "sending", sendingArgs, Date.now(), TODAY_TTL_MS)
+          : await freshReportVia(db, "sending", sendingArgs),
+      );
       return;
     }
 
@@ -1807,7 +1770,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       const inProgress =
         loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password" || loginFlow.status === "awaiting_qr";
       if (inProgress && (restart || Date.now() - loginFlow.startedAt > 3 * 60_000)) {
-        void activeTelegramClient?.disconnect().catch(() => {});
+        void closeTelegramClient(activeTelegramClient);
         activeTelegramClient = null;
       } else if (inProgress) {
         send(res, 409, { error: "A login is already in progress.", status: loginFlow.status });
@@ -1866,7 +1829,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
           })
           .then(() => {
             if (loginFlow.attempt !== mine) {
-              void client.disconnect().catch(() => {});
+              void closeTelegramClient(client);
               return;
             }
             const sessionString = client.session.save() as unknown as string;
@@ -1875,13 +1838,13 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
           })
           .catch((err) => {
             if (loginFlow.attempt !== mine) {
-              void client.disconnect().catch(() => {});
+              void closeTelegramClient(client);
               return;
             }
             // Keep the reason onError already gave (the catch then only sees GramJS's "AUTH_USER_CANCEL").
             if (loginFlow.status !== "error") loginFlow.fail(telegramLoginError(err instanceof Error ? err.message : String(err)));
             activeTelegramClient = null;
-            void client.disconnect().catch(() => {});
+            void closeTelegramClient(client);
           });
       });
       return;
@@ -1902,7 +1865,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       const inProgress =
         loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password" || loginFlow.status === "awaiting_qr";
       if (inProgress) {
-        void activeTelegramClient?.disconnect().catch(() => {});
+        void closeTelegramClient(activeTelegramClient);
         activeTelegramClient = null;
       }
       loginFlow.reset();
@@ -1938,19 +1901,19 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
               },
             );
             if (loginFlow.attempt !== mine) {
-              void client.disconnect().catch(() => {});
+              void closeTelegramClient(client);
               return;
             }
             loginFlow.succeed(client.session.save() as unknown as string);
             log.info("Telegram sign-in by QR code succeeded; session string ready to save as TELEGRAM_SESSION.");
           } catch (err) {
             if (loginFlow.attempt !== mine) {
-              void client.disconnect().catch(() => {});
+              void closeTelegramClient(client);
               return;
             }
             if (loginFlow.status !== "error") loginFlow.fail(telegramLoginError(err instanceof Error ? err.message : String(err)));
             activeTelegramClient = null;
-            void client.disconnect().catch(() => {});
+            void closeTelegramClient(client);
           }
         })();
       });

@@ -28,6 +28,37 @@ export interface Release {
 export type HandoverResult = "released" | "timed out";
 
 /**
+ * How long a previous container's lease must have gone unrefreshed, without it saying it stopped, before a new container
+ * connects to Telegram anyway (28 Nov 2026). Such a container crashed, was killed, or is frozen: one held its thread for
+ * minutes that evening, DigitalOcean started a replacement about 6 minutes in, and the Telegram login was cancelled for
+ * good (AUTH_KEY_DUPLICATED). A frozen container still holds its Telegram connection, and connecting alongside it is what
+ * Telegram punishes; if it comes back it sees the newer container within seconds and lets go (with a note), so waiting
+ * costs nothing then. Before, a lease 3 minutes old was taken for abandoned and the new container connected at once.
+ */
+export const SILENT_LEASE_MS = 8 * 60_000;
+
+/** How a new container connects to Telegram: after a pause, or after the previous one's note (or the time limit). */
+export type TelegramStart = { connectInMs: number } | { waitForNoteMs: number };
+
+/**
+ * When a new container may connect to Telegram, from how its start went (storage/spaces-sync.ts restoreAtStart):
+ *   - the outgoing container's note was read before restoring: it is off Telegram already;
+ *   - the same container restarted mid-deploy: wait for the note as before, up to `handoverWaitMs`;
+ *   - otherwise, if another container held the lease without saying it stopped (`previousAt`, its last refresh):
+ *     wait for its note until that lease has been silent for SILENT_LEASE_MS; else connect at once.
+ */
+export function telegramStartPlan(
+  start: { handover: boolean; waited: HandoverResult | null; previousAt: number | null },
+  now: number,
+  handoverWaitMs: number,
+): TelegramStart {
+  if (start.waited === "released") return { connectInMs: 2_000 };
+  if (start.handover && start.waited === null) return { waitForNoteMs: handoverWaitMs };
+  const silentLeft = start.previousAt === null ? 0 : Math.max(0, start.previousAt + SILENT_LEASE_MS - now);
+  return silentLeft > 0 ? { waitForNoteMs: silentLeft } : { connectInMs: 0 };
+}
+
+/**
  * Waits until the outgoing container says it has let go for `me`, or `maxMs` has passed. A note that can't be read is
  * treated as not there yet. Never throws.
  */

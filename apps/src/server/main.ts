@@ -19,7 +19,7 @@ import { BackupScheduler, restoreAtStart, SpacesSync } from "../storage/spaces-s
 import { createTelegramClient } from "../telegram/client";
 import { getListenerStatus, setConnectState, startTelegramListener, stopTelegramListener } from "../telegram/listener";
 import { HANDOVER_WAIT_MS, superviseTelegram, type Supervisor } from "../telegram/supervisor";
-import { waitForHandover } from "../telegram/handover";
+import { telegramStartPlan, waitForHandover } from "../telegram/handover";
 import { log } from "./log";
 import { startDailyFixturePull } from "../fixtures/daily-pull";
 import { recordSimBets } from "../inplayguru/bet-feed";
@@ -330,20 +330,20 @@ async function main(): Promise<void> {
       // Logged in again from the admin's Telegram tab meanwhile: that listener is the one in use.
       attachedElsewhere: () => getListenerStatus().watching !== null,
     });
-    if (!handover) telegram.start(0);
-    // The outgoing container's note was read before restoring: it is off Telegram already.
-    else if (start.waited === "released") telegram.start(2_000);
-    // No note for longer than HANDOVER_WAIT_MS already (RESTORE_WAIT_MS): connect, as after the full wait.
-    else if (start.waited === "timed out") telegram.start(0);
+    // Never alongside another container on the one session (Telegram cancels it for good): telegram/handover.ts.
+    const plan = telegramStartPlan(start, Date.now(), HANDOVER_WAIT_MS);
+    if ("connectInMs" in plan) telegram.start(plan.connectInMs);
     else {
-      // A deploy: connect as soon as the outgoing container says it has let go, or after the full wait if it never does.
+      // Connect as soon as the previous container says it has let go, or once it can't still be holding the session.
       const waitFrom = Date.now();
       const tg = telegram;
-      void waitForHandover({ readRelease: () => sync.readRelease(), me: instanceId, maxMs: HANDOVER_WAIT_MS }).then((how) => {
+      if (!handover || start.waited === "timed out")
+        log.warn(`Telegram waits up to ${Math.round(plan.waitForNoteMs / 1000)} s for the previous container to let go: it may be frozen with its connection still open.`);
+      void waitForHandover({ readRelease: () => sync.readRelease(), me: instanceId, maxMs: plan.waitForNoteMs }).then((how) => {
         log.info(
           how === "released"
-            ? `The outgoing container let go of Telegram after ${Math.round((Date.now() - waitFrom) / 1000)} s: connecting.`
-            : `No word from the outgoing container after ${HANDOVER_WAIT_MS / 1000} s: connecting.`,
+            ? `The previous container let go of Telegram after ${Math.round((Date.now() - waitFrom) / 1000)} s: connecting.`
+            : `No word from the previous container after ${Math.round(plan.waitForNoteMs / 1000)} s: connecting.`,
         );
         tg.start(how === "released" ? 2_000 : 0);
       });

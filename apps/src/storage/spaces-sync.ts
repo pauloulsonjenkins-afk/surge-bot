@@ -253,6 +253,12 @@ export interface StartResult {
   waited: HandoverResult | null;
   /** The outgoing container's last copy, with every change it took, is what was restored. */
   complete: boolean;
+  /**
+   * When another container last refreshed the lease, if it held it without saying it had stopped (crashed, killed or
+   * frozen, or still running): Telegram waits for it (telegram/handover.ts telegramStartPlan). Null when there was none,
+   * it stopped cleanly, or this is the same container restarted (the old process is gone, and its connection with it).
+   */
+  previousAt: number | null;
 }
 
 /**
@@ -280,11 +286,14 @@ export async function restoreAtStart(opts: {
     return null;
   });
   const handover = leaseIsLive(previous, now()) && previous!.owner !== me.owner;
+  const previousAt = previous !== null && previous.owner !== me.owner && previous.state !== "stopped" ? previous.at : null;
+  if (previousAt !== null && !handover)
+    log.warn(`The previous container stopped refreshing the backup lease ${Math.round((now() - previousAt) / 1000)} s ago without stopping cleanly (crashed, killed or frozen).`);
 
   if (existsSync(dbPath)) {
     log.info("Local database already present (same container restarted); keeping it.");
     await sync.writeLease(me.owner, me.born);
-    return { from: "local", handover, waited: null, complete: true };
+    return { from: "local", handover, waited: null, complete: true, previousAt: null };
   }
 
   let waited: HandoverResult | null = null;
@@ -326,10 +335,10 @@ export async function restoreAtStart(opts: {
   if (restored === "no-backup-yet") {
     if (handover) throw new Error(`Another container is running but ${sync.description} holds no backup: refusing to start from an empty database.`);
     log.info(`No backup at ${sync.description} yet; starting a new database (normal on the very first run).`);
-    return { from: "first-run", handover, waited, complete };
+    return { from: "first-run", handover, waited, complete, previousAt };
   }
   log.info(`Restored database from ${sync.description}.`);
-  return { from: "restored", handover, waited, complete };
+  return { from: "restored", handover, waited, complete, previousAt };
 }
 
 const sleepMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

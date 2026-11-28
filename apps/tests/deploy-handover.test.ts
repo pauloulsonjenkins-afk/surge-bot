@@ -197,7 +197,9 @@ test("28 Nov 2026 again: a strategy archived on the old container during a deplo
 
     // The new container restores the old one's last copy: the archive made in the overlap is there.
     const neu = await fresh.open();
-    assert.deepEqual(neu.start, { from: "restored", handover: true, waited: "released", complete: true });
+    const { previousAt: oldAt, ...neuStart } = neu.start;
+    assert.deepEqual(neuStart, { from: "restored", handover: true, waited: "released", complete: true });
+    assert.equal(typeof oldAt, "number", "the old container's last refresh is known");
     assert.ok(ev.indexOf("new: restored") > ev.indexOf("old: release to new (uploaded: true)"), "restored only after the note");
     assert.equal(isArchived(neu.db, S1), true, "archived on the new container");
     assert.deepEqual(onRealMoney(neu.db), { [K1]: false, [K2]: true, slice: false }, "off real money on the new container, slice too");
@@ -244,7 +246,9 @@ test("the old container never answers (killed): the new one starts from the back
     now: () => t,
     sleep: async (ms) => void (t += ms),
   });
-  assert.deepEqual(start, { from: "restored", handover: true, waited: "timed out", complete: false });
+  const { previousAt, ...rest } = start;
+  assert.deepEqual(rest, { from: "restored", handover: true, waited: "timed out", complete: false });
+  assert.equal(typeof previousAt, "number", "Telegram then waits until the old container has been silent long enough");
   assert.ok(leases.filter((s) => s === "waiting").length >= 5, "the waiting lease is refreshed, so it never looks abandoned");
   assert.equal(leases.at(-1), "active", "this container owns the backup before it restores");
 
@@ -281,7 +285,7 @@ test("a container that stopped with its last change in the Space: the next one s
   let slept = 0;
   const dbPath = join(mkdtempSync(join(tmpdir(), "handover-stopped-")), "engine.db");
   const start = await restoreAtStart({ sync: sp.as("new"), dbPath, me: { owner: "new", born: 2_000 }, sleep: async (ms) => void (slept += ms) });
-  assert.deepEqual(start, { from: "restored", handover: false, waited: null, complete: true });
+  assert.deepEqual(start, { from: "restored", handover: false, waited: null, complete: true, previousAt: null });
   assert.equal(slept, 0, "no wait");
   const db = new EngineDb(dbPath, () => {});
   assert.equal(db.getSetting("last change"), "kept");
