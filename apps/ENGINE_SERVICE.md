@@ -117,7 +117,10 @@ services:
 
 ## One thing to know about redeploys
 
-DigitalOcean starts the new container before stopping the old one. A pick
-that arrives in those few seconds can land in the old container after the
-new one has already restored the backup, and be lost. Deploy outside match
-hours. The dated daily copies in the Space are there as a second safety net.
+DigitalOcean starts the new container before stopping the old one. Since
+28 Nov 2026 the new one restores only after the old one has stopped taking
+changes and uploaded its last copy (`src/storage/spaces-sync.ts`), so nothing
+written before the hand-over is lost; changes asked for during it are refused
+with "try again in a minute or two". The steps are in `docs/RUNBOOK.md`
+("Deploying"). Deploy outside match hours when you can. The dated daily copies
+in the Space are there as a second safety net.

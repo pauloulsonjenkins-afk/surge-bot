@@ -55,6 +55,28 @@ Not yet followed end to end by the owner from this page. Do it once on a quiet d
 - From 12 Nov 2026 the new container connects as soon as the old one writes its "let go" note (`release.json` in the
   backup Space), and after 90 seconds if no note comes. The first deploy that carries this change still takes the
   full wait, because the container it replaces is the old code.
+- **What happens during a deploy (from 28 Nov 2026).** DigitalOcean runs the old and the new engine side by side for
+  a few minutes, and the website keeps talking to the old one until the new one is up. In order:
+  1. The new engine claims the backup (`lease.json`, "waiting") before it loads anything.
+  2. Within about 10 seconds the old engine stops taking changes. Pages still load, but any change made on the
+     website (a setting, an archive, Apply, Bet now) gets "GoalBrew is switching to its new version. Nothing was
+     changed: try again in a minute or two." Nothing has changed, so it is safe to do it again once the deploy is done.
+     The old engine's `/health` shows `"handingOver": true`.
+  3. The old engine uploads its last copy of the database, lets go of Telegram, then writes its "let go" note.
+  4. Only then does the new engine load that copy. Everything done on the old engine up to step 2 is kept, so an
+     archive or a switch off real money no longer comes back (it did on 28 Nov 2026 at 11:54).
+  - Alerts that arrive while the engines swap are fetched by the new engine when it connects. The old engine places no
+    bets once it has stopped taking changes (a bet is always recorded before it is sent to Betfair), and it sends no
+    notifications then; the new engine sends anything that is due.
+  - If the old engine never answers (killed, stuck), the new one waits at most 2.5 minutes, then loads the backup as it
+    is (the log says "No word from the outgoing container"), and the old one can no longer upload over it. Changes made
+    to the old engine in its last 2 minutes may then be missing: check what you changed.
+  - If the new engine never comes up (a failed or rolled-back deploy), the old one takes the backup back within about
+    4 minutes and takes changes and alerts again.
+  - An engine never starts from an empty database while another one is running: it stops instead, and DigitalOcean
+    keeps the old one.
+  - The first deploy that carries this change is replaced from old code, so for that one deploy changes made during
+    the overlap can still be lost: don't change anything on the website until it is done.
 - DigitalOcean can miss a push (21 Oct 2026). If the build id has not changed after about 12 minutes, look at
   DigitalOcean → seashell-app → Activity; if the commit is not listed, Actions → Deploy starts it.
 - Avoid match hours when you can.

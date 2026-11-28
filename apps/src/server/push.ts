@@ -106,6 +106,12 @@ export function setPushFocused(db: EngineDb, on: boolean): void {
  * many it reached. Never throws: a failed notification mustn't stop the caller.
  */
 export async function sendPush(db: EngineDb, message: PushMessage): Promise<number> {
+  // Handing over to a newer container (spaces-sync.ts): this one can't mark anything as sent, so a notification sent from
+  // here could go again every minute and again from the new container. The new one sends what is due.
+  if (db.readOnly) {
+    log.info(`Notification left to the newer container (this one is handing over): ${message.title}`);
+    return 0;
+  }
   if (pushFocused(db) && pushKind(message) === "other") {
     try {
       db.logPush(new Date().toISOString(), `(muted) ${message.title}`, message.body, message.url ?? null, 0);

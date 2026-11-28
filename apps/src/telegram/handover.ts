@@ -8,12 +8,21 @@
  * to. The new container connects as soon as it reads that note. If no note comes (the outgoing container was killed, or
  * is an older build that writes none) it falls back to the full wait, exactly as before: the note can only make the
  * hand-over quicker, never riskier.
+ *
+ * From 28 Nov 2026 the same note also releases the database: the outgoing container writes it only once it takes no more
+ * changes and its last copy is in the Space (`uploaded`), and the new container restores only after reading it
+ * (storage/spaces-sync.ts restoreAtStart).
  */
 
 /** The outgoing container's note: who it released the session to, and when. */
 export interface Release {
   to: string;
   at: number;
+  /**
+   * The outgoing container's last copy, with every change it took, is in the Space. False when it couldn't upload it;
+   * missing from builds before 28 Nov 2026, which uploaded nothing once they had let go.
+   */
+  uploaded?: boolean;
 }
 
 export type HandoverResult = "released" | "timed out";

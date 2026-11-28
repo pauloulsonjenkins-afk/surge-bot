@@ -78,7 +78,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { TelegramClient } from "telegram";
-import { parsePickMode, type EngineDb } from "../storage/engine-db";
+import { isReadOnlyError, parsePickMode, type EngineDb } from "../storage/engine-db";
 import { fixAndResend, listUnplaced, UNPLACED_AFTER_MS, chooseBetfairMatch } from "../betfair/unplaced";
 import { listStrategyNames, saveStrategyName } from "../inplayguru/strategy-names";
 import { parseSubscription, pushFocused, pushPublicKey, sendPush, setPushFocused, subscribePush } from "./push";
@@ -380,9 +380,23 @@ function daysBack(days: number): string {
   return new Date(Math.floor((Date.now() - days * 24 * 60 * 60 * 1000) / 60_000) * 60_000).toISOString();
 }
 
-export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: BackupScheduler): Server {
+/**
+ * The reply to a change asked of a container that is handing over to a newer one during a deploy (spaces-sync.ts): its
+ * database takes no more changes, so nothing was changed and it is safe to ask again once the new one is up.
+ */
+export const HANDING_OVER = {
+  error: "handing_over",
+  message: "GoalBrew is switching to its new version. Nothing was changed: try again in a minute or two.",
+} as const;
+
+export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pick<BackupScheduler, "getStatus">): Server {
   return createServer((req, res) => {
     handle(req, res).catch((err) => {
+      if (isReadOnlyError(err)) {
+        log.warn(`${req.method} ${(req.url ?? "/").split("?")[0]} refused: handing over to the newer container.`);
+        if (!res.headersSent) send(res, 503, { ...HANDING_OVER });
+        return;
+      }
       log.error(`Unhandled error in request handler: ${err instanceof Error ? err.message : String(err)}`);
       if (!res.headersSent) send(res, 500, { error: "internal_error" });
     });
@@ -391,6 +405,14 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Ba
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const rawUrl = req.url ?? "/";
     const path = rawUrl.split("?")[0] ?? "/";
+
+    // A deploy's hand-over: every change is refused up front, before a route does anything (a bet, a setting), so the
+    // website shows why and nothing is half done. Pages still load from this container until the new one is up.
+    if (db.readOnly && req.method !== "GET" && req.method !== "HEAD") {
+      log.warn(`${req.method} ${path} refused: handing over to the newer container.`);
+      send(res, 503, { ...HANDING_OVER });
+      return;
+    }
 
     // Anything that may change data (an admin action, an alert, an import) starts the reused reports afresh: before it,
     // and again once it has finished, so a report worked out while it was under way isn't kept (report-cache.ts).
@@ -416,6 +438,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Ba
         webhooksStored: db.countWebhooks(),
         livePicks: db.countLivePicks(),
         backup: backups.getStatus(),
+        // True on the outgoing container during a deploy: it takes no more changes (spaces-sync.ts).
+        handingOver: db.readOnly,
         // How long the engine's one thread kept alerts and bets waiting in the last minute (loop-delay.ts), and whether
         // reports are being worked out off it (report-client.ts).
         loop: loopDelay(),

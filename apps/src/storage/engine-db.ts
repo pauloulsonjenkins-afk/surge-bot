@@ -32,6 +32,11 @@ import type { SimRecord } from "../server/pricing";
 import type { HorseBet, HorseDay, HorseSuggestion } from "../server/horses";
 import type { BetfairCompetition } from "../betfair/competitions";
 
+/** A change SQLite refused because the database is read-only: during a deploy's hand-over, see EngineDb.setReadOnly. */
+export function isReadOnlyError(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "SQLITE_READONLY";
+}
+
 export interface CapturedWebhook {
   receivedAt: string;
   bodySha256: string;
@@ -3394,6 +3399,23 @@ export class EngineDb {
   /** Writes a consistent copy of the whole database to `destPath`, safe while the service is running. */
   async snapshotTo(destPath: string): Promise<void> {
     await this.db.backup(destPath);
+  }
+
+  private readOnlyNow = false;
+
+  /** True while this container hands over to a newer one (spaces-sync.ts): every change is refused. */
+  get readOnly(): boolean {
+    return this.readOnlyNow;
+  }
+
+  /**
+   * A deploy's hand-over (spaces-sync.ts): from here on SQLite itself refuses every change (SQLITE_READONLY), whoever
+   * makes it (the website, Telegram, Betfair, a timer), so the last backup holds every change this container took and
+   * nothing is written after it. Off again only if the newer container goes away and this one carries on.
+   */
+  setReadOnly(on: boolean): void {
+    this.db.pragma(`query_only = ${on ? "ON" : "OFF"}`);
+    this.readOnlyNow = on;
   }
 
   close(): void {

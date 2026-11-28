@@ -9,13 +9,12 @@ import { syncLayPicks } from "../inplayguru/lay-groups";
 import { parseAlert } from "../inplayguru/parse-alert";
 import { join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { loadServerEnv } from "./server-env";
 import { createEngineHttpServer, disconnectLoginClient, warmReportCache } from "./http";
 import { startLoopDelay, timed } from "./loop-delay";
 import { startReportWorker, stopReportWorker } from "./report-client";
-import { EngineDb } from "../storage/engine-db";
-import { BackupScheduler, leaseIsLive, SpacesSync } from "../storage/spaces-sync";
+import { EngineDb, isReadOnlyError } from "../storage/engine-db";
+import { BackupScheduler, restoreAtStart, SpacesSync } from "../storage/spaces-sync";
 import { createTelegramClient } from "../telegram/client";
 import { getListenerStatus, setConnectState, startTelegramListener, stopTelegramListener } from "../telegram/listener";
 import { HANDOVER_WAIT_MS, superviseTelegram, type Supervisor } from "../telegram/supervisor";
@@ -50,26 +49,15 @@ async function main(): Promise<void> {
   const env = loadServerEnv();
   const sync = new SpacesSync(env.spaces);
 
-  if (existsSync(env.dbPath)) {
-    log.info("Local database already present (same container restarted); keeping it.");
-  } else {
-    const restored = await sync.restoreTo(env.dbPath);
-    log.info(
-      restored === "restored"
-        ? `Restored database from ${sync.description}.`
-        : `No backup at ${sync.description} yet; starting a new database (normal on the very first run).`,
-    );
-  }
-
-  // Claims the backup for this container, so an older container still running during a deploy stops
-  // uploading instead of overwriting this one's database with its own last copy.
+  // Claims the backup for this container before anything else. During a deploy (another container still holds the
+  // lease) it waits for the outgoing container to take no more changes and upload its last copy, then restores that, so
+  // nothing written to the old container in the overlap is lost (spaces-sync.ts restoreAtStart, 28 Nov 2026). The old
+  // container uploads nothing once this one has restored, so it can't overwrite this one's backup either.
   const instanceId = randomUUID();
   const born = Date.now();
-  // Another container still holding the lease (a deploy under way): it's still connected to Telegram, so this one waits
-  // before connecting (HANDOVER_WAIT_MS). Read before this container's own lease is written over it.
-  const previous = await sync.readLease().catch(() => null);
-  const handover = leaseIsLive(previous, born);
-  await sync.writeLease(instanceId, born);
+  const start = await restoreAtStart({ sync, dbPath: env.dbPath, me: { owner: instanceId, born } });
+  // Another container was running: it was still connected to Telegram, so this one waits for it to let go (below).
+  const handover = start.handover;
 
   let telegram: Supervisor | null = null;
   let backups: BackupScheduler | null = null;
@@ -83,19 +71,19 @@ async function main(): Promise<void> {
     5_000,
     60_000,
     instanceId,
-    (newOwner) => {
-      // Two containers on one Telegram session can get the session revoked, and both would store alerts. Once this one
-      // is fully off, it says so, and the newer container connects at once instead of waiting (telegram/handover.ts).
+    async () => {
+      // Two containers on one Telegram session can get the session revoked, and both would store alerts. The backups
+      // write the "let go" note once this has finished and the last copy is uploaded; the newer container waits for it
+      // before restoring and before connecting (telegram/handover.ts). The database is read-only by now.
       stopTelegramListener();
-      void (async () => {
-        await telegram?.stop().catch(() => {});
-        await disconnectLoginClient().catch(() => {});
-        log.warn("Telegram listener disconnected: the newer container has taken over.");
-        await sync.writeRelease(newOwner).catch((err: unknown) => log.warn(`Couldn't tell the newer container this one has let go (it will wait the full time): ${err instanceof Error ? err.message : String(err)}`));
-      })();
+      await stopReportWorker().catch(() => {});
+      await telegram?.stop().catch(() => {});
+      await disconnectLoginClient().catch(() => {});
+      log.warn("Telegram listener disconnected: the newer container has taken over.");
     },
     () => {
-      // The newer container went away (its deploy failed or was rolled back): this one listens again.
+      // The newer container went away (its deploy failed or was rolled back): this one takes changes and listens again.
+      startReportWorker(env.dbPath);
       telegram?.start();
       log.warn("Telegram listener starting again: this container has taken the backup back.");
     },
@@ -117,14 +105,8 @@ async function main(): Promise<void> {
     await stopReportWorker();
     await telegram?.stop().catch(() => {});
     await disconnectLoginClient().catch(() => {});
-    // Stopped for a deploy before the lease watch saw the newer container: tell it this one is off Telegram, so it
-    // connects now instead of waiting the full time (telegram/handover.ts).
-    try {
-      const lease = await sync.readLease();
-      if (lease && lease.owner !== instanceId) await sync.writeRelease(lease.owner);
-    } catch {
-      // the newer container waits the full time
-    }
+    // Stopped for a deploy before the lease watch saw the newer container: flush hands over (read-only, last copy,
+    // then the "let go" note). No note before that: the newer container restores as soon as it reads one.
     try {
       await backups?.flush();
     } finally {
@@ -142,6 +124,12 @@ async function main(): Promise<void> {
   });
   // A thrown error nothing caught can leave things half done: back up, let go of Telegram and stop, so it restarts clean.
   process.on("uncaughtException", (err) => {
+    // Handing over to a newer container: the database refuses every change, so a timer's write fails. Expected, and
+    // stopping now would leave the hand-over half done; the newer container does that work from the last copy.
+    if (db.readOnly && isReadOnlyError(err)) {
+      log.warn(`A change was refused while handing over to the newer container: ${err.message}`);
+      return;
+    }
     log.error(`Unexpected error, stopping so the engine restarts cleanly: ${err.stack ?? err.message}`);
     void shutdown("uncaughtException", 1);
   });
@@ -341,6 +329,10 @@ async function main(): Promise<void> {
       attachedElsewhere: () => getListenerStatus().watching !== null,
     });
     if (!handover) telegram.start(0);
+    // The outgoing container's note was read before restoring: it is off Telegram already.
+    else if (start.waited === "released") telegram.start(2_000);
+    // No note for longer than HANDOVER_WAIT_MS already (RESTORE_WAIT_MS): connect, as after the full wait.
+    else if (start.waited === "timed out") telegram.start(0);
     else {
       // A deploy: connect as soon as the outgoing container says it has let go, or after the full wait if it never does.
       const waitFrom = Date.now();
