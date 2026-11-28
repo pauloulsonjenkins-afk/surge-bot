@@ -107,6 +107,7 @@ import { reportTimings } from "./report-timings";
 import { priceCheckReport } from "../betfair/price-check";
 import { liveBetCounter, moneyProblems, unconfirmed } from "./money-guard";
 import { loopDelay, timed } from "./loop-delay";
+import { recentStalls } from "./stall-profiler";
 import { reportWorkerReady, reportWorkerStatus } from "./report-client";
 import { runReport } from "./reports";
 import { adviceFromComputed, AdviceChanged, agentDates, applyAdvice, applyAllAdvice, snoozeAdvice, snoozedAdvice, visibleAdvice, type Advice } from "./strategy-advice";
@@ -443,6 +444,9 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
         // How long the engine's one thread kept alerts and bets waiting in the last minute (loop-delay.ts), and whether
         // reports are being worked out off it (report-client.ts).
         loop: loopDelay(),
+        // The last busy stretches of a second or more, newest first, with the engine functions that held the thread
+        // (stall-profiler.ts): only names and times, nothing from the data.
+        stalls: recentStalls().slice(0, 10),
         reportWorker: reportWorkerStatus(),
         // Public: whether alerts are being listened for, not which chat (the admin's Telegram status has the detail).
         telegram: (({ watching, lastAlertAt, lastSyncAt, connectError, sessionDead }) => ({ connected: watching !== null, lastAlertAt, lastSyncAt, connectError, sessionDead }))(

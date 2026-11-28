@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { loadServerEnv } from "./server-env";
 import { createEngineHttpServer, disconnectLoginClient, warmReportCache } from "./http";
 import { startLoopDelay, timed } from "./loop-delay";
+import { startStallProfiler } from "./stall-profiler";
 import { startReportWorker, stopReportWorker } from "./report-client";
 import { EngineDb, isReadOnlyError } from "../storage/engine-db";
 import { BackupScheduler, restoreAtStart, SpacesSync } from "../storage/spaces-sync";
@@ -156,6 +157,7 @@ async function main(): Promise<void> {
   // How long this thread keeps things waiting, for the health page; and (only with REPORT_WORKER=1) a second thread for
   // the reports, so they stop being the thing that keeps it waiting (site review A1, 12 Nov 2026).
   startLoopDelay();
+  startStallProfiler();
   startReportWorker(env.dbPath);
   warmReportCache(db);
   const reportWarm = setInterval(() => timed("report warm-up", () => warmReportCache(db)), 45_000);

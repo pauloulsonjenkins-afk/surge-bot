@@ -20,6 +20,7 @@ Open the health page. All of these should hold:
 | `backup.lastError` | `null` |
 | `backup.lastSuccessAt` | within the last few minutes while alerts are arriving |
 | `loop.maxMs` | under about 500. Higher means alerts and bets waited that long in the last minute. |
+| `stalls` | empty or rare. Each entry is a stretch of a second or more when the thread never paused, newest first: `jobs` names what was running (a timer, a page request, an alert) and `hotspots` where the time went. The first place to look when the site feels slow (stall-profiler.ts). |
 | `reportWorker.on` | `true` only if `REPORT_WORKER=1` has been set (section 7) |
 
 GitHub asks the same questions once an hour (Actions → Health watch) and goes red if any fail.
