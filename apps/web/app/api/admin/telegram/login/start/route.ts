@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { telegramLoginStart } from "@/server/telegram-admin-client";
+import { engineErrorStatus } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 
 export const runtime = "nodejs";
@@ -13,6 +14,6 @@ export async function POST(request: NextRequest) {
     if (!phoneNumber) return NextResponse.json({ error: "phoneNumber is required." }, { status: 400 });
     return NextResponse.json(await telegramLoginStart(phoneNumber));
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: engineErrorStatus(err) });
   }
 }

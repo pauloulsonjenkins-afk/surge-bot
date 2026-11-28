@@ -10,15 +10,93 @@ interface Chat {
   kind: "channel" | "group" | "bot" | "person";
 }
 
+/** A failed step, with the HTTP status (409: a sign-in is already waiting for its code). */
+class StepError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * A reply as JSON. DigitalOcean answers some failures with its own HTML page instead of the site's reply, which used to
+ * show as "Unexpected token '<' ... is not valid JSON" (28 Nov 2026): that becomes a plain message.
+ */
+async function readReply<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new StepError(`GoalBrew's engine didn't answer properly (error ${res.status}). Wait a minute and try again.`, res.status);
+  }
+}
+
 async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = (await res.json()) as T & { error?: string };
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status}).`);
+  const data = await readReply<T>(res);
+  if (!res.ok) throw new StepError(data.error ?? `Request failed (${res.status}).`, res.status);
   return data;
+}
+
+interface StatusReply {
+  status: LoginStatus;
+  error: string | null;
+  sessionString: string | null;
+  listener?: { watching: string | null; lastAlertAt: string | null };
+}
+
+/** DigitalOcean's page for the engine's settings, where TELEGRAM_SESSION is kept. */
+const ENGINE_SETTINGS_URL = "https://cloud.digitalocean.com/apps/82fe2655-1667-41c3-b8f6-a8857eb84de7/settings/surge-bot-apps-web";
+
+/** The new login and what to do with it, in plain steps: without them the engine forgets it at the next restart. */
+function SaveSession({ sessionString, chatId }: { sessionString: string; chatId: string | null }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-3 rounded-lg border border-line p-3">
+      <p className="text-sm font-medium text-ink">One more step, or GoalBrew forgets this login at its next restart (every update restarts it)</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-ink-muted">
+        <li>Copy GoalBrew’s new Telegram key below.</li>
+        <li>
+          Open{" "}
+          <a href={ENGINE_SETTINGS_URL} target="_blank" rel="noreferrer" className="text-accent underline">
+            the engine’s settings in DigitalOcean
+          </a>{" "}
+          (seashell-app → Settings → surge-bot-apps-web), then Environment Variables → Edit.
+        </li>
+        <li>Find TELEGRAM_SESSION, replace its value with the copied key, and press Save.</li>
+        {chatId && <li>Check TELEGRAM_SOURCE_CHAT_ID is {chatId}; change it only if it isn’t.</li>}
+      </ol>
+      <p className="mt-2 text-xs text-ink-muted">
+        DigitalOcean then restarts the engine with the new key (about 4 minutes). Alerts keep coming in meanwhile. Keep the key private:
+        it lets anyone read this Telegram account.
+      </p>
+      <textarea
+        readOnly
+        value={sessionString}
+        className="mt-2 w-full rounded-md border border-line bg-surface-2 p-2 font-mono text-xs text-ink"
+        rows={3}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <button
+        type="button"
+        onClick={() =>
+          void navigator.clipboard
+            .writeText(sessionString)
+            .then(() => setCopied(true))
+            .catch(() => setCopied(false))
+        }
+        className="mt-1 rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink"
+      >
+        {copied ? "Copied" : "Copy the key"}
+      </button>
+    </div>
+  );
 }
 
 export default function TelegramConnection() {
@@ -36,22 +114,13 @@ export default function TelegramConnection() {
   const [relogin, setRelogin] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
-    void fetch("/api/admin/telegram/login/status")
-      .then((r) => r.json())
-      .then((d: { listener?: { watching: string | null; lastAlertAt: string | null } }) => setListener(d.listener ?? null))
-      .catch(() => {});
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, []);
-
+  // Polls the engine's sign-in until it's logged in or failed. Only setters and a ref, so the first effect can call it.
   function startPolling() {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       try {
-        const res = await fetch("/api/admin/telegram/login/status");
-        const data = await res.json();
+        const data = await readReply<StatusReply>(await fetch("/api/admin/telegram/login/status"));
+        if (!data.status) return;
         setStatus(data.status);
         setError(data.error ?? null);
         if (data.sessionString) setSessionString(data.sessionString);
@@ -67,13 +136,37 @@ export default function TelegramConnection() {
 
   async function loadChats() {
     try {
-      const data = await (await fetch("/api/admin/telegram/login/chats")).json();
+      const data = await readReply<{ chats: Chat[] }>(await fetch("/api/admin/telegram/login/chats"));
       if (data.error) throw new Error(data.error);
       setChats(data.chats);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load chats.");
     }
   }
+
+  useEffect(() => {
+    void fetch("/api/admin/telegram/login/status")
+      .then((r) => readReply<StatusReply>(r))
+      .then((d) => {
+        setListener(d.listener ?? null);
+        // A sign-in already under way (the page was reloaded or opened again while it waited for the code): carry on
+        // with it. Starting another sent a new code and was refused while this one waited (28 Nov 2026).
+        const waiting = d.status === "connecting" || d.status === "awaiting_code" || d.status === "awaiting_password";
+        if (waiting || (d.status === "logged_in" && d.sessionString)) {
+          setRelogin(true);
+          setStatus(d.status);
+          if (d.sessionString) setSessionString(d.sessionString);
+          if (waiting) startPolling();
+          else void loadChats();
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+    // Once, on opening the page: startPolling and loadChats only use setters and a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function submitPhone() {
     setBusy(true);
@@ -83,7 +176,14 @@ export default function TelegramConnection() {
       setStatus("connecting");
       startPolling();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start login.");
+      if (err instanceof StepError && err.status === 409) {
+        // One is already waiting for its code: show its code box instead of starting another.
+        setStatus("connecting");
+        startPolling();
+        setError("A sign-in is already waiting for its code. Type the newest code Telegram sent you.");
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to start login.");
+      }
     } finally {
       setBusy(false);
     }
@@ -165,19 +265,7 @@ export default function TelegramConnection() {
           <p className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-ink">
             Now watching chat {watching.chatId}. Picks from it will appear on the Picks tab.
           </p>
-          <p className="text-sm text-ink-muted">{watching.note}</p>
-          {sessionString && (
-            <div>
-              <p className="mb-1 text-xs font-medium text-ink-muted">TELEGRAM_SESSION value — copy this into the env var:</p>
-              <textarea
-                readOnly
-                value={sessionString}
-                className="w-full rounded-md border border-line bg-surface-2 p-2 font-mono text-xs text-ink"
-                rows={4}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </div>
-          )}
+          {sessionString && <SaveSession sessionString={sessionString} chatId={watching.chatId} />}
         </div>
       ) : status === "logged_in" && chats ? (
         <div className="mt-4 space-y-2">
@@ -202,24 +290,12 @@ export default function TelegramConnection() {
             ))}
           </ul>
           {chats.length === 0 && <p className="text-sm text-ink-muted">No chats found on this account.</p>}
-          {sessionString && (
-            <div className="mt-2">
-              <p className="mb-1 text-xs font-medium text-ink-muted">
-                TELEGRAM_SESSION value — save this as an env var too, alongside your chosen chat’s id:
-              </p>
-              <textarea
-                readOnly
-                value={sessionString}
-                className="w-full rounded-md border border-line bg-surface-2 p-2 font-mono text-xs text-ink"
-                rows={4}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </div>
-          )}
         </div>
       ) : status === "awaiting_code" ? (
         <div className="mt-4 space-y-2">
-          <label className="block text-sm text-ink-muted">Code sent to your Telegram app</label>
+          <label className="block text-sm text-ink-muted">
+            Code sent to your Telegram app (a message from “Telegram”). If several came, use the newest.
+          </label>
           <input
             value={code}
             onChange={(e) => setCode(e.target.value)}

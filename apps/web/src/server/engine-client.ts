@@ -16,6 +16,15 @@ class EngineError extends Error {
   }
 }
 
+/**
+ * The status to answer a page with when an engine call failed. The engine's own refusals (4xx: "a login is already in
+ * progress") are passed on as they are; anything else is a 500. Never 502-504: DigitalOcean swaps those for its own HTML
+ * error page, so the page can't read the reason (28 Nov 2026: "Unexpected token '<'" on Settings > Telegram).
+ */
+export function engineErrorStatus(err: unknown): number {
+  return err instanceof EngineError && err.status >= 400 && err.status < 500 ? err.status : 500;
+}
+
 /** One request to an /internal route, as the admin site. Throws EngineError on a non-2xx reply. */
 async function engineFetch(path: string, what: string, init: EngineInit = {}): Promise<Response> {
   const baseUrl = process.env.ENGINE_BASE_URL;
