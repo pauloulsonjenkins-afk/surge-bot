@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PickMode, WinLossPatch, WinLossState } from "@/server/engine-client";
 import { ApiFetchError, getJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
+import type { PayingSummary } from "@/lib/paying-summary";
 
 export type { WinLossPatch, WinLossState };
 
@@ -17,6 +18,16 @@ export function useWinLoss(mode: PickMode = "all") {
     queryFn: () => getJson<WinLossState>(`/api/admin/winloss${modeQs(mode)}`, "the win/loss figures"),
     staleTime: 0,
     refetchInterval: 30_000,
+  });
+}
+
+/** Home's "Is it paying?": the last 7 days and this month only (paying-summary.ts), a few hundred bytes, not 3 MB. */
+export function usePaying(mode: "live" | "sim") {
+  return usePersistedQuery({
+    queryKey: [...KEY, mode, "paying"],
+    queryFn: ({ signal }) => getJson<PayingSummary>(`/api/admin/winloss?mode=${mode}&view=paying`, "the profit figures", signal),
+    staleTime: 0,
+    refetchInterval: 60_000,
   });
 }
 

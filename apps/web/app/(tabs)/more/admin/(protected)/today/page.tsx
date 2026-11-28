@@ -115,10 +115,12 @@ const OLD_BOT = "Old bot";
 
 function NotPlaced() {
   const [days, setDays] = useState(30);
-  const { data, error } = useNotPlaced(days);
+  // Worked out only once opened: it is about a second of the engine's time, on every Home visit otherwise.
+  const [open, setOpen] = useState(false);
+  const { data, error } = useNotPlaced(days, open);
   const names = useStrategyNames();
   return (
-    <Fold title="Why picks weren’t placed">
+    <Fold title="Why picks weren’t placed" onToggle={setOpen}>
       <p className="mb-2 text-xs text-ink-muted">Picks handed over to bet that never got a matched Betfair bet, grouped by the reason, biggest first.</p>
       <Segmented
         label="Period"
@@ -402,7 +404,7 @@ function RecentChanges() {
   const nameOf = (key: string) => (key === "*" ? "All betting" : key.includes("#") ? `${names.name(key.split("#")[0]!)} (Golden slice)` : names.name(key));
   const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", minute: "2-digit" });
   return (
-    <Fold title="Recent changes" hint={changes.length > 0 ? `latest ${when(changes[0]!.at)} · by ${changes[0]!.by}` : "none logged yet"}>
+    <Fold title="Recent changes" hint={changes.length > 0 ? `latest ${when(changes[0]!.at)} · by ${changes[0]!.by}` : q.isLoading ? "loading…" : "none logged yet"}>
       {changes.length === 0 ? (
         <p className="text-sm text-ink-muted">Changes to real money, trial and stakes are listed here from now on, with who made each one.</p>
       ) : (

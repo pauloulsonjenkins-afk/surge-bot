@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useWinLoss } from "@/queries/use-winloss";
+import { usePaying } from "@/queries/use-winloss";
 import { gbp } from "@/lib/format";
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { WinLossState } from "@/server/engine-client";
-
-type Period = WinLossState["periods"]["d7"];
+import type { PayingPeriod as Period } from "@/lib/paying-summary";
 
 /**
  * "Is it paying?": the one success measure, at the top of Home (14 Nov 2026; asked for in the 11 Nov review). The big
@@ -16,13 +14,13 @@ type Period = WinLossState["periods"]["d7"];
  * together, so a strategy that wins in trial and loses with real money can't hide on either side.
  */
 export function PayingCard() {
-  const real = useWinLoss("live");
-  const trial = useWinLoss("sim");
+  const real = usePaying("live");
+  const trial = usePaying("sim");
   const { data, isLoading, error } = real;
   if (error) return null;
   if (isLoading || !data) return <Skeleton className="h-32 w-full" />;
 
-  const costsOn = data.settings.expenditure.enabled;
+  const costsOn = data.expenditureOn;
   const cell = (label: string, p: Period, trialP: Period | undefined) => {
     const figure = costsOn ? p.totalAfter : p.total;
     const tone = figure > 0 ? "hit" : figure < 0 ? "loss" : "ink";
@@ -61,8 +59,8 @@ export function PayingCard() {
         <p className="text-xs text-ink-muted">Big figure is real money{costsOn ? ", after running costs" : ""}</p>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {cell("Last 7 days", data.periods.d7, trial.data?.periods.d7)}
-        {cell("This month", data.periods.mtd, trial.data?.periods.mtd)}
+        {cell("Last 7 days", data.d7, trial.data?.d7)}
+        {cell("This month", data.mtd, trial.data?.mtd)}
       </div>
       {!costsOn && (
         <p className="text-xs text-ink-muted">

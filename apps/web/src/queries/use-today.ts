@@ -27,9 +27,10 @@ export function useAdviceCount(): number {
   return q.data?.advice.length ?? 0;
 }
 
-export function useNotPlaced(days: number) {
+export function useNotPlaced(days: number, enabled = true) {
   return useQuery({
     queryKey: ["not-placed", days],
+    enabled,
     queryFn: ({ signal }) => getJson<NotPlacedReport>(`/api/admin/not-placed?days=${days}`, "the not-placed report", signal),
     staleTime: 60_000,
   });
