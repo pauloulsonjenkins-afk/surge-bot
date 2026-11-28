@@ -1262,10 +1262,21 @@ export interface PushState {
   publicKey: string;
   /** tail: the end of the device's push address, so a phone can tell whether the engine knows it. */
   devices: Array<{ label: string | null; createdAt: string; tail?: string }>;
+  /** Only the daily summaries and safety warnings are sent (engine push.ts); game alerts, bet results and the rest are muted. */
+  focused: boolean;
 }
 
-export function fetchPushState(): Promise<PushState> {
-  return engineCall("/internal/push", "notification settings");
+export async function fetchPushState(): Promise<PushState> {
+  const [state, focus] = await Promise.all([
+    engineCall<Omit<PushState, "focused">>("/internal/push", "notification settings"),
+    engineCall<{ focused: boolean }>("/internal/push-focus", "notification settings"),
+  ]);
+  return { ...state, focused: focus.focused };
+}
+
+/** Mutes (true) or brings back (false) everything but the summaries and safety warnings. */
+export async function setPushFocus(on: boolean): Promise<boolean> {
+  return (await engineCall<{ focused: boolean }>("/internal/push-focus", "notification settings", { method: "POST", body: { on } })).focused;
 }
 
 export function pushAction(

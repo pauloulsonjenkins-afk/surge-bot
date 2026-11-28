@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchPushState, pushAction } from "@/server/engine-client";
+import { fetchPushState, pushAction, setPushFocus } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 
 export const runtime = "nodejs";
@@ -17,7 +17,8 @@ export async function GET() {
 
 /**
  * { action: "subscribe", subscription, label } adds this device; { action: "unsubscribe", endpoint } removes it;
- * { action: "test" } sends every device a test notification.
+ * { action: "test" } sends every device a test notification; { action: "focus", on } mutes (or brings back) everything but
+ * the summaries and safety warnings.
  */
 export async function POST(request: Request) {
   if (!(await isAdmin())) return unauthorized();
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
     }
     if (body.action === "unsubscribe") return NextResponse.json(await pushAction("unsubscribe", { endpoint: body.endpoint }));
     if (body.action === "test") return NextResponse.json(await pushAction("test"));
+    if (body.action === "focus" && typeof (body as { on?: unknown }).on === "boolean") return NextResponse.json({ focused: await setPushFocus((body as { on: boolean }).on) });
     return NextResponse.json({ error: "invalid", message: "Unknown action." }, { status: 400 });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
