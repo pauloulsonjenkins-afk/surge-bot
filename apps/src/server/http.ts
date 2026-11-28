@@ -65,6 +65,7 @@
  *   GET  /internal/picks/export                 every pick ever received, with stats, prices, results and money, as CSV for Excel (admin site only)
  *   POST /internal/betfair/acknowledge          mark unlinked bets as known (not from the feed), or put them back (admin site only)
  *   POST /internal/telegram/login/start         begin Telegram user-session login
+ *   POST /internal/telegram/login/qr            begin a sign-in by QR code instead (no login code needed)
  *   POST /internal/telegram/login/code          submit the SMS/app login code
  *   POST /internal/telegram/login/password      submit the 2FA password, if any
  *   GET  /internal/telegram/login/status        poll login progress
@@ -92,7 +93,7 @@ import { alertTextFrom, handleVerifiedPick, useWebhookAlert } from "../inplaygur
 import { directExportCsv, directIsLive, directReadiness, effectiveMode, getDirectSettings, retryDirectBet, saveDirectSettings, stakedToday, wake as wakeDirect } from "../betfair/direct";
 import { createTelegramClient } from "../telegram/client";
 import { listChats } from "../telegram/chat-list";
-import { loginFlow } from "../telegram/session-flow";
+import { loginFlow, qrLoginUrl } from "../telegram/session-flow";
 import { describeNextCode, describeSentCode } from "../telegram/sent-code";
 import { getListenerStatus, startTelegramListener } from "../telegram/listener";
 import { telegramHealth } from "./telegram-watchdog";
@@ -1803,7 +1804,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
         return;
       }
       // One attempt at a time, but one that has hung for 3 minutes (no code typed, or Telegram never answered) is replaced.
-      const inProgress = loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password";
+      const inProgress =
+        loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password" || loginFlow.status === "awaiting_qr";
       if (inProgress && (restart || Date.now() - loginFlow.startedAt > 3 * 60_000)) {
         void activeTelegramClient?.disconnect().catch(() => {});
         activeTelegramClient = null;
@@ -1885,6 +1887,76 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       return;
     }
 
+    // Sign-in by QR code (28 Nov 2026): Telegram said it had sent the owner's login code to the Telegram app, offered no
+    // other way, and the code never arrived. Scanning a QR code from the app (Settings > Devices > Link Desktop Device)
+    // needs no code. Replaces any sign-in under way; gives up after QR_WAIT_MS with nothing scanned.
+    if (req.method === "POST" && path === "/internal/telegram/login/qr") {
+      const apiIdRaw = process.env.TELEGRAM_API_ID;
+      const apiHash = process.env.TELEGRAM_API_HASH;
+      if (!apiIdRaw || !apiHash) {
+        send(res, 500, { error: "TELEGRAM_API_ID and TELEGRAM_API_HASH must be set on the engine first." });
+        return;
+      }
+      const apiId = Number(apiIdRaw);
+      const QR_WAIT_MS = 5 * 60_000;
+      const inProgress =
+        loginFlow.status === "connecting" || loginFlow.status === "awaiting_code" || loginFlow.status === "awaiting_password" || loginFlow.status === "awaiting_qr";
+      if (inProgress) {
+        void activeTelegramClient?.disconnect().catch(() => {});
+        activeTelegramClient = null;
+      }
+      loginFlow.reset();
+      loginFlow.status = "connecting";
+      const mine = loginFlow.attempt;
+      log.info("Telegram sign-in by QR code started.");
+      send(res, 200, { status: "started" });
+
+      setImmediate(() => {
+        const client = createTelegramClient(apiId, apiHash);
+        activeTelegramClient = client;
+        void (async () => {
+          try {
+            await client.connect();
+            await client.signInUserWithQrCode(
+              { apiId, apiHash },
+              {
+                qrCode: async ({ token, expires }) => {
+                  if (loginFlow.attempt !== mine) throw new Error("replaced by a newer sign-in");
+                  if (Date.now() - loginFlow.startedAt > QR_WAIT_MS) throw new Error("No QR code was scanned within 5 minutes. Start again when you're ready.");
+                  loginFlow.showQr(qrLoginUrl(token), expires);
+                },
+                password: async () => loginFlow.waitForPassword(),
+                onError: async (err) => {
+                  if (loginFlow.attempt !== mine) return true;
+                  log.error(`Telegram QR sign-in error: ${err.message}`);
+                  const retry = /PASSWORD_HASH_INVALID/.test(err.message);
+                  loginFlow.error = telegramLoginError(err.message);
+                  if (retry) return false;
+                  loginFlow.fail(telegramLoginError(err.message));
+                  return true;
+                },
+              },
+            );
+            if (loginFlow.attempt !== mine) {
+              void client.disconnect().catch(() => {});
+              return;
+            }
+            loginFlow.succeed(client.session.save() as unknown as string);
+            log.info("Telegram sign-in by QR code succeeded; session string ready to save as TELEGRAM_SESSION.");
+          } catch (err) {
+            if (loginFlow.attempt !== mine) {
+              void client.disconnect().catch(() => {});
+              return;
+            }
+            if (loginFlow.status !== "error") loginFlow.fail(telegramLoginError(err instanceof Error ? err.message : String(err)));
+            activeTelegramClient = null;
+            void client.disconnect().catch(() => {});
+          }
+        })();
+      });
+      return;
+    }
+
     if (req.method === "POST" && path === "/internal/telegram/login/code") {
       const body = await readJsonBody(req);
       const code = typeof body.code === "string" ? body.code.trim() : "";
@@ -1917,6 +1989,9 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
         // Where Telegram says it sent the code, and how asking again would send it (null until it has answered).
         codeSentTo: loginFlow.codeSentTo,
         codeNext: loginFlow.codeNext,
+        // While waiting for a QR code to be scanned: the link the page draws, and when it expires (unix seconds).
+        qrUrl: loginFlow.status === "awaiting_qr" ? loginFlow.qrUrl : null,
+        qrExpires: loginFlow.status === "awaiting_qr" ? loginFlow.qrExpires : null,
         // Whether alerts are being read now (from a saved session or a login here), and the last one stored.
         listener: getListenerStatus(),
       });

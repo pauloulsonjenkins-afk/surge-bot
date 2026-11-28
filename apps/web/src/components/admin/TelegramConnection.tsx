@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type LoginStatus = "idle" | "connecting" | "awaiting_code" | "awaiting_password" | "logged_in" | "error";
+type LoginStatus = "idle" | "connecting" | "awaiting_code" | "awaiting_password" | "awaiting_qr" | "logged_in" | "error";
 
 interface Chat {
   id: string;
@@ -51,6 +51,35 @@ interface StatusReply {
   listener?: { watching: string | null; lastAlertAt: string | null };
   codeSentTo?: string | null;
   codeNext?: string | null;
+  qrUrl?: string | null;
+}
+
+/**
+ * The QR code for Telegram's "Link Desktop Device", drawn here in the browser (the login link never goes to another
+ * service). The qrcode package is loaded only when a code is shown.
+ */
+function QrCode({ url }: { url: string }) {
+  const [svg, setSvg] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("qrcode")
+      .then((m) => m.default.toString(url, { type: "svg", margin: 2, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } }))
+      .then((s) => {
+        if (live) setSvg(s);
+      })
+      .catch(() => {
+        if (live) setSvg(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  if (!svg) return <p className="text-sm text-ink-muted">Drawing the code…</p>;
+  return (
+    // A data URL of an SVG made here: next/image adds nothing for it.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} width={240} height={240} alt="QR code to scan with the Telegram app" className="rounded-md" />
+  );
 }
 
 /** DigitalOcean's page for the engine's settings, where TELEGRAM_SESSION is kept. */
@@ -117,6 +146,7 @@ export default function TelegramConnection() {
   // Where Telegram says it sent the code, and how asking again would send it.
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const [codeNext, setCodeNext] = useState<string | null>(null);
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Polls the engine's sign-in until it's logged in or failed. Only setters and a ref, so the first effect can call it.
@@ -130,6 +160,7 @@ export default function TelegramConnection() {
         setError(data.error ?? null);
         setCodeSentTo(data.codeSentTo ?? null);
         setCodeNext(data.codeNext ?? null);
+        setQrUrl(data.qrUrl ?? null);
         if (data.sessionString) setSessionString(data.sessionString);
         if (data.status === "logged_in" || data.status === "error") {
           if (pollRef.current) clearInterval(pollRef.current);
@@ -158,7 +189,7 @@ export default function TelegramConnection() {
         setListener(d.listener ?? null);
         // A sign-in already under way (the page was reloaded or opened again while it waited for the code): carry on
         // with it. Starting another sent a new code and was refused while this one waited (28 Nov 2026).
-        const waiting = d.status === "connecting" || d.status === "awaiting_code" || d.status === "awaiting_password";
+        const waiting = d.status === "connecting" || d.status === "awaiting_code" || d.status === "awaiting_password" || d.status === "awaiting_qr";
         if (waiting || (d.status === "logged_in" && d.sessionString)) {
           setRelogin(true);
           setStatus(d.status);
@@ -191,6 +222,23 @@ export default function TelegramConnection() {
       } else {
         setError(err instanceof Error ? err.message : "Failed to start login.");
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // No code at all: sign in by scanning a QR code from the Telegram app instead (replaces a sign-in waiting for its code).
+  async function startQr() {
+    setBusy(true);
+    setError(null);
+    setQrUrl(null);
+    try {
+      await postJson("/api/admin/telegram/login/qr", {});
+      setRelogin(true);
+      setStatus("connecting");
+      startPolling();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't start the QR sign-in.");
     } finally {
       setBusy(false);
     }
@@ -332,6 +380,16 @@ export default function TelegramConnection() {
           >
             Submit code
           </button>
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void startQr()}
+              className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink disabled:opacity-50"
+            >
+              No code? Sign in with a QR code instead
+            </button>
+          </div>
           {codeNext ? (
             <div className="pt-2">
               <button
@@ -355,6 +413,17 @@ export default function TelegramConnection() {
               </p>
             )
           )}
+        </div>
+      ) : status === "awaiting_qr" ? (
+        <div className="mt-4 space-y-3">
+          <p className="text-sm font-medium text-ink">Sign in with a QR code</p>
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-muted">
+            <li>Show this page on a computer or tablet: the phone that scans can’t show the code too.</li>
+            <li>On your phone, open Telegram → Settings → Devices → Link Desktop Device.</li>
+            <li>Point the phone’s camera at this code. It changes every 30 seconds; that’s normal.</li>
+          </ol>
+          {qrUrl ? <QrCode url={qrUrl} /> : <p className="text-sm text-ink-muted">Getting a code from Telegram…</p>}
+          <p className="text-xs text-ink-muted">After the scan, this page may ask for your two-step password, then for the chat to watch.</p>
         </div>
       ) : status === "awaiting_password" ? (
         <div className="mt-4 space-y-2">
@@ -391,6 +460,17 @@ export default function TelegramConnection() {
           >
             Log in
           </button>
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void startQr()}
+              className="rounded-md border border-line px-3 py-1.5 text-xs font-medium text-ink disabled:opacity-50"
+            >
+              Sign in with a QR code instead
+            </button>
+            <p className="mt-1 text-xs text-ink-muted">No code needed: you scan it with the Telegram app on your phone, so open this page on a computer.</p>
+          </div>
           <p className="text-xs text-ink-muted">
             Requires TELEGRAM_API_ID and TELEGRAM_API_HASH to already be set as env vars on the engine.
           </p>

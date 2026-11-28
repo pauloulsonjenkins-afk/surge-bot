@@ -13,6 +13,7 @@ type LoginStatus =
   | "connecting"
   | "awaiting_code"
   | "awaiting_password"
+  | "awaiting_qr"
   | "logged_in"
   | "error";
 
@@ -34,6 +35,9 @@ class LoginFlowState {
   /** Where Telegram says it sent the code, and how asking again would send it (telegram/sent-code.ts). */
   codeSentTo: string | null = null;
   codeNext: string | null = null;
+  /** Sign-in by QR code: the tg://login link the page draws as a QR code, and when Telegram expires it (unix seconds). */
+  qrUrl: string | null = null;
+  qrExpires: number | null = null;
   private pending: PendingResolvers = {};
 
   reset(): void {
@@ -44,7 +48,16 @@ class LoginFlowState {
     this.sessionString = null;
     this.codeSentTo = null;
     this.codeNext = null;
+    this.qrUrl = null;
+    this.qrExpires = null;
     this.pending = {};
+  }
+
+  /** A new QR code to scan (Telegram replaces it about every 30 seconds until one is scanned). */
+  showQr(url: string, expires: number): void {
+    this.status = "awaiting_qr";
+    this.qrUrl = url;
+    this.qrExpires = expires;
   }
 
   waitForCode(): Promise<string> {
@@ -56,6 +69,7 @@ class LoginFlowState {
 
   waitForPassword(): Promise<string> {
     this.status = "awaiting_password";
+    this.qrUrl = null;
     return new Promise((resolve) => {
       this.pending.password = resolve;
     });
@@ -80,14 +94,21 @@ class LoginFlowState {
   }
 
   fail(message: string): void {
+    this.qrUrl = null;
     this.status = "error";
     this.error = message;
   }
 
   succeed(sessionString: string): void {
+    this.qrUrl = null;
     this.status = "logged_in";
     this.sessionString = sessionString;
   }
+}
+
+/** The link a QR code carries for Telegram's "Link Desktop Device": the login token, base64url without padding. */
+export function qrLoginUrl(token: Uint8Array): string {
+  return `tg://login?token=${Buffer.from(token).toString("base64url")}`;
 }
 
 /** One login attempt at a time — a single-admin setup flow, not a multi-user one. */
