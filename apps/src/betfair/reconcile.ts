@@ -447,6 +447,9 @@ const PLACE_WINDOW_MS = 4 * 60 * 60 * 1000;
  * How long after a pick was sent the bet may be, or null when it can't be its bet. Placed from two minutes before the
  * feed served it (clocks differ) up to PLACE_WINDOW_MS after; a bet with only a settled time may be up to 12 hours on.
  */
+/** How long before a bet its pick can have been sent: the longest window betGap accepts. */
+const MATCH_LOOKBACK_MS = Math.max(PLACE_WINDOW_MS, 12 * 60 * 60 * 1000);
+
 function betGap(b: { placedAt: string | null; settledAt: string | null }, sentAt: string): number | null {
   const when = Date.parse(b.placedAt ?? b.settledAt ?? "");
   if (!Number.isFinite(when)) return null;
@@ -529,9 +532,19 @@ export function unlinkedReason(b: Pick<BetfairBet, "placedAt" | "settledAt" | "e
 
 /** Links every unlinked bet to the sent pick it was placed for, where one fits. Returns how many were linked. */
 export function matchBets(db: EngineDb): number {
-  const picks = db.listSentPicks();
-  const namer = exchangeNamer(db);
   const bets = db.listBetfairBets();
+  // A bet fits only a pick sent up to 12 hours before it (betGap), so only picks from 12 hours before the oldest bet
+  // still to link are read, and none when every bet is linked: reading every pick ever sent took about a second on
+  // each 45-second poll.
+  let oldest = Infinity;
+  for (const b of bets) {
+    if (b.pickId !== null || b.acknowledgedAt !== null) continue;
+    const when = Date.parse(b.placedAt ?? b.settledAt ?? "");
+    if (Number.isFinite(when)) oldest = Math.min(oldest, when);
+  }
+  if (oldest === Infinity) return 0;
+  const picks = db.listSentPicks(new Date(oldest - MATCH_LOOKBACK_MS).toISOString());
+  const namer = exchangeNamer(db);
   const linkedPicks = new Set(bets.filter((b) => b.pickId !== null).map((b) => b.pickId!));
   const links: Array<{ betId: string; pickId: number }> = [];
   for (const b of bets) {

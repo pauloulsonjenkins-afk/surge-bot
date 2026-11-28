@@ -996,6 +996,10 @@ export class EngineDb {
       CREATE INDEX IF NOT EXISTS idx_live_picks_first_seen ON live_picks (first_seen_at);
       CREATE INDEX IF NOT EXISTS idx_live_picks_sent_at ON live_picks (sent_at);
       CREATE INDEX IF NOT EXISTS idx_betfair_bets_pick ON betfair_bets (pick_id, matched);
+      -- The daily-limit count on every alert (recentSimBetTimes) and the not-placed check on every Betfair poll
+      -- (unplacedAlertTimes) read only these rows: without an index each walked the whole table, a few hundred ms.
+      CREATE INDEX IF NOT EXISTS idx_live_picks_sim_at ON live_picks (sim_at) WHERE sim_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_live_picks_unplaced_alert ON live_picks (unplaced_alert_at) WHERE unplaced_alert_at IS NOT NULL;
 
       -- Direct betting (betfair/direct.ts): one row per pick it has looked at, so a pick is never placed twice.
       CREATE TABLE IF NOT EXISTS direct_bets (
@@ -1174,8 +1178,8 @@ export class EngineDb {
         `SELECT p.id AS id,
                 SUM(CASE WHEN b.status = 'won' THEN 1 ELSE 0 END) AS won,
                 SUM(CASE WHEN b.status IN ('won', 'lost') THEN 0 ELSE 1 END) AS open
-         FROM live_picks p JOIN betfair_bets b ON b.pick_id = p.id AND b.matched > 0
-         WHERE p.result IS NULL AND p.result_override IS NULL AND p.excluded = 0 AND p.sent_at IS NOT NULL AND p.sent_at < ?
+         FROM betfair_bets b CROSS JOIN live_picks p ON p.id = b.pick_id
+         WHERE b.matched > 0 AND p.result IS NULL AND p.result_override IS NULL AND p.excluded = 0 AND p.sent_at IS NOT NULL AND p.sent_at < ?
          GROUP BY p.id
          HAVING open = 0`,
       )
@@ -1194,8 +1198,8 @@ export class EngineDb {
         `SELECT p.id AS id, p.result AS result,
                 SUM(CASE WHEN b.status = 'won' THEN 1 ELSE 0 END) AS won,
                 SUM(CASE WHEN b.status IN ('won', 'lost') THEN 0 ELSE 1 END) AS open
-         FROM live_picks p JOIN betfair_bets b ON b.pick_id = p.id AND b.matched > 0
-         WHERE p.result IN ('hit', 'miss') AND p.result_override IS NULL AND p.excluded = 0
+         FROM betfair_bets b CROSS JOIN live_picks p ON p.id = b.pick_id
+         WHERE b.matched > 0 AND p.result IN ('hit', 'miss') AND p.result_override IS NULL AND p.excluded = 0
            AND EXISTS (SELECT 1 FROM direct_bets d WHERE d.pick_id = p.id AND d.bet_id IS NOT NULL)
          GROUP BY p.id
          HAVING open = 0`,
@@ -1934,7 +1938,8 @@ export class EngineDb {
   /** Recent picks whose match hasn't been looked up on Betfair yet, newest first. */
   picksToCheckOnExchange(sinceIso: string, limit: number): Array<{ id: number; home: string | null; away: string | null; firstSeenAt: string }> {
     const rows = this.db
-      .prepare(`SELECT id, home, away, first_seen_at FROM live_picks WHERE exchange IS NULL AND first_seen_at >= ? ORDER BY id DESC LIMIT ?`)
+      // INDEXED BY: left to itself SQLite walks every row in id order for the ORDER BY, a few hundred ms on each alert.
+      .prepare(`SELECT id, home, away, first_seen_at FROM live_picks INDEXED BY idx_live_picks_first_seen WHERE exchange IS NULL AND first_seen_at >= ? ORDER BY id DESC LIMIT ?`)
       .all(sinceIso, limit) as Array<{ id: number; home: string | null; away: string | null; first_seen_at: string }>;
     return rows.map((r) => ({ id: r.id, home: r.home, away: r.away, firstSeenAt: r.first_seen_at }));
   }
@@ -1949,7 +1954,7 @@ export class EngineDb {
       .prepare(
         `UPDATE live_picks SET exchange = 'on',
            exchange_event = (SELECT b.event FROM betfair_bets b WHERE b.pick_id = live_picks.id ORDER BY b.placed_at LIMIT 1)
-         WHERE (exchange IS NULL OR exchange <> 'on') AND EXISTS (SELECT 1 FROM betfair_bets b WHERE b.pick_id = live_picks.id)`,
+         WHERE id IN (SELECT pick_id FROM betfair_bets WHERE pick_id IS NOT NULL) AND (exchange IS NULL OR exchange <> 'on')`,
       )
       .run();
     if (r.changes > 0) this.resultsChanged();
@@ -2974,12 +2979,28 @@ export class EngineDb {
     /** False for a pick only placed by hand (never handed to the bet feed). */
     viaFeed?: boolean;
   }> {
-    const rows = this.db
-      .prepare(
-        `SELECT id, strategy, sent_at, manual_bet, first_seen_at, home, away, sent_row FROM live_picks
-         WHERE (sent_at IS NOT NULL OR manual_bet IS NOT NULL) AND COALESCE(sent_at, first_seen_at) >= ? ORDER BY COALESCE(sent_at, first_seen_at), id`,
-      )
-      .all(since ?? "") as Array<{ id: number; strategy: string; sent_at: string | null; manual_bet: string | null; first_seen_at: string; home: string | null; away: string | null; sent_row: string | null }>;
+    const rows = (
+      since
+        ? this.db
+            .prepare(
+              // Two halves, each by its own index (sent picks by sent_at; picks only placed by hand by first_seen_at): the
+              // same rows as COALESCE(sent_at, first_seen_at) >= since, which no index can serve, so every pick was read.
+              `SELECT id, strategy, sent_at, manual_bet, first_seen_at, home, away, sent_row, sent_at AS sort_at FROM live_picks INDEXED BY idx_live_picks_sent_at
+               WHERE sent_at >= @since
+               UNION ALL
+               SELECT id, strategy, sent_at, manual_bet, first_seen_at, home, away, sent_row, first_seen_at AS sort_at FROM live_picks INDEXED BY idx_live_picks_first_seen
+               WHERE first_seen_at >= @since AND sent_at IS NULL AND manual_bet IS NOT NULL
+               ORDER BY sort_at, id`,
+            )
+            .all({ since })
+        : // Every one: a single pass over the table is quicker than the two indexes.
+          this.db
+            .prepare(
+              `SELECT id, strategy, sent_at, manual_bet, first_seen_at, home, away, sent_row FROM live_picks
+               WHERE sent_at IS NOT NULL OR manual_bet IS NOT NULL ORDER BY COALESCE(sent_at, first_seen_at), id`,
+            )
+            .all()
+    ) as Array<{ id: number; strategy: string; sent_at: string | null; manual_bet: string | null; first_seen_at: string; home: string | null; away: string | null; sent_row: string | null }>;
     return rows.map((r) => {
       let sentRow = null;
       try {
@@ -3233,15 +3254,17 @@ export class EngineDb {
    */
   /** Picks that still need a simulated bet recorded: not sent, not excluded, none recorded yet. */
   listSimCandidates(sinceIso: string): LivePick[] {
-    const ids = new Set(
-      (
-        this.db
-          .prepare(`SELECT id FROM live_picks WHERE first_seen_at >= ? AND sent_at IS NULL AND sim_row IS NULL AND excluded = 0`)
-          .all(sinceIso) as Array<{ id: number }>
-      ).map((r) => r.id),
-    );
-    if (ids.size === 0) return [];
-    return this.listLivePicks(1000, { from: sinceIso, to: new Date(Date.now() + 60_000).toISOString() }).filter((p) => ids.has(p.id));
+    // The same picks as before (the newest 1,000 in the window, then the candidates among them), reading only the
+    // candidates' rows: decoding every pick in the window to keep a few took a few hundred ms on each alert.
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM live_picks
+         WHERE id IN (SELECT id FROM live_picks WHERE first_seen_at >= ? AND first_seen_at < ? ORDER BY id DESC LIMIT 1000)
+           AND sent_at IS NULL AND sim_row IS NULL AND excluded = 0
+         ORDER BY id DESC`,
+      )
+      .all(sinceIso, new Date(Date.now() + 60_000).toISOString()) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.toLivePick(r));
   }
 
   /** Stores simulated bets. Never overwrites one already recorded, and never touches a pick that was sent. */
@@ -3310,7 +3333,7 @@ export class EngineDb {
     const since = new Date(Date.now() - 36 * 3_600_000).toISOString();
     const rows = this.db
       // Edge value picks are recorded apart from the alerts' daily limit, so they never crowd out the other Sim strategies.
-      .prepare(`SELECT sim_at, sim_row FROM live_picks WHERE sim_at IS NOT NULL AND sim_at >= ? AND sent_at IS NULL AND chat_id <> ?`)
+      .prepare(`SELECT sim_at, sim_row FROM live_picks INDEXED BY idx_live_picks_sim_at WHERE sim_at IS NOT NULL AND sim_at >= ? AND sent_at IS NULL AND chat_id <> ?`)
       .all(since, EDGE_CHAT) as Array<{ sim_at: string; sim_row: string | null }>;
     return rows.filter((r) => parseSimRow(r.sim_row)?.skipped === null).map((r) => r.sim_at);
   }

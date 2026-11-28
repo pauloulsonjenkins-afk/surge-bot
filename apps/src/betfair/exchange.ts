@@ -929,7 +929,7 @@ export function pickPlacements(db: EngineDb, link: BetfairLinkStatus, now = new 
   for (const b of db.listBetfairBets()) if (b.pickId !== null) (byPick.get(b.pickId) ?? byPick.set(b.pickId, []).get(b.pickId)!).push(b);
   const lastOk = link.lastOkAt ? Date.parse(link.lastOkAt) : null;
   const out: Record<number, Placement> = {};
-  for (const p of db.listSentPicks()) {
+  for (const p of db.listSentPicks(new Date(since).toISOString())) {
     const sent = Date.parse(p.sentAt);
     if (sent < since) continue;
     const bets = byPick.get(p.id) ?? [];
