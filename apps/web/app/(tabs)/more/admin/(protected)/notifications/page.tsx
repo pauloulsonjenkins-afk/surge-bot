@@ -9,6 +9,7 @@ import { QueryError } from "@/components/ui/QueryError";
 import { getJson } from "@/queries/fetch-json";
 import type { SentNotification } from "@/server/engine-client";
 import { tidyText } from "@/lib/format";
+import { NotificationsCard } from "@/components/admin/NotificationsCard";
 
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
@@ -43,6 +44,8 @@ export default function NotificationsPage() {
   return (
     <div className="space-y-4">
       <PageHeader as="h2" title="Notifications" subtitle="What GoalBrew sent you, last 60 days. Tap one to open it." />
+      {/* Turning them on for a phone lives here, where it is looked for (it was at the bottom of Betting, Limits). */}
+      <NotificationsCard />
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
         {KINDS.map((k) => (
           <button

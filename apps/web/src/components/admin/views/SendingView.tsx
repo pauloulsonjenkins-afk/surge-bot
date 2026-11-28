@@ -7,7 +7,6 @@ import { QueryError } from "@/components/ui/QueryError";
 import { useSaveSending, useSending, useUndoLearnedName, type LearnedName, type SendingSettings } from "@/queries/use-sending";
 import { useDialog } from "@/components/ui/ConfirmDialog";
 import { NotPlacedCard } from "@/components/admin/NotPlacedCard";
-import { NotificationsCard } from "@/components/admin/NotificationsCard";
 import { useStrategyNames } from "@/queries/use-strategy-names";
 import { StrategyName } from "@/components/ui/StrategyName";
 import Link from "next/link";
@@ -324,10 +323,7 @@ export default function SendingView({ view }: { view: "bets" | "limits" }) {
         </>
       )}
 
-      {/* Push notifications for picks not placed, per device. */}
       {view === "limits" && <LadderCard on={settings.ladderAuto === true} />}
-
-      {view === "limits" && <NotificationsCard />}
 
       {/* 4. Settings you rarely change, in tabs at the bottom. */}
       {view === "limits" && (

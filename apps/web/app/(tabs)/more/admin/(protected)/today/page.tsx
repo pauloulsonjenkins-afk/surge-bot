@@ -235,7 +235,7 @@ function Tiles({ d }: { d: TodaySnapshot }) {
       body: (
         <>
           Warnings such as &ldquo;Telegram alerts have stopped&rdquo; reach nobody.{" "}
-          <Link href="/more/admin/sending" className="font-medium text-accent underline underline-offset-2">
+          <Link href="/more/admin/notifications" className="font-medium text-accent underline underline-offset-2">
             Turn them on
           </Link>
           , then send a test.
