@@ -915,6 +915,13 @@ export class EngineDb {
       this.db.exec(`ALTER TABLE live_picks ADD COLUMN result_override TEXT`);
       this.db.exec(`ALTER TABLE live_picks ADD COLUMN result_override_at TEXT`);
     }
+    if (!liveCols.some((c) => c.name === "text_version")) {
+      // Counts each write of a pick's parsed alert (the trigger below), so the kept settled picks (listResultsForWinLoss)
+      // see which changed without reading every alert's text again (29 Nov 2026: 2.5 s on the engine's thread per result).
+      this.db.exec(`ALTER TABLE live_picks ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0`);
+    }
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS live_picks_text_version AFTER UPDATE OF parsed_json ON live_picks
+      BEGIN UPDATE live_picks SET text_version = OLD.text_version + 1 WHERE id = NEW.id; END`);
     if (!liveCols.some((c) => c.name === "sent_row")) {
       this.db.exec(`ALTER TABLE live_picks ADD COLUMN sent_row TEXT`);
     }
@@ -2448,7 +2455,8 @@ export class EngineDb {
   }> {
     const rows = this.db
       .prepare(
-        `SELECT id, first_seen_at, message_at, strategy, market, COALESCE(result_override, result) AS result, parsed_json, sent_row, sent_at, sim_row, exchange, manual_bet,
+        // Not the alert's text: only its text_version, to see which picks changed; the text of those is read below.
+        `SELECT id, first_seen_at, message_at, strategy, market, COALESCE(result_override, result) AS result, text_version, sent_row, sent_at, sim_row, exchange, manual_bet,
                 exchange_odds, competition, country,
                 (SELECT SUM(b.matched * b.odds) / SUM(b.matched) FROM betfair_bets b
                   WHERE b.pick_id = live_picks.id AND b.matched > 0 AND b.odds > 1) AS bet_odds,
@@ -2466,7 +2474,7 @@ export class EngineDb {
       strategy: string;
       market: string | null;
       result: "hit" | "miss";
-      parsed_json: string;
+      text_version: number;
       sent_row: string | null;
       sent_at: string | null;
       sim_row: string | null;
@@ -2484,6 +2492,24 @@ export class EngineDb {
     const hiddenLeague = (r: { competition: string | null; country: string | null }) =>
       !opts.includeHiddenLeagues && prefs[leagueIdentity(r.competition, r.country).key]?.hidden === true;
 
+    // Each pick is worked out again only when something it's built from changed (the key below); only those picks'
+    // alert text is read. Reading every alert's text on each new result held the engine's thread for 2.5 s and churned
+    // tens of MB (29 Nov 2026).
+    const keyOf = (r: (typeof rows)[number]) =>
+      [
+        betfairFrom, r.first_seen_at, r.message_at, r.strategy, r.market, r.result, r.text_version, r.sent_row, r.sent_at, r.sim_row, r.exchange, r.manual_bet,
+        r.exchange_odds, r.competition, r.country, r.bet_odds, r.bet_stake, r.bet_profit,
+      ].join("\u0001");
+    const keys = rows.map(keyOf);
+    const changed: number[] = [];
+    rows.forEach((r, i) => {
+      if (this.winLossRowMemo.get(r.id)?.key !== keys[i]) changed.push(r.id);
+    });
+    const texts = new Map<number, string>();
+    const textOf = this.db.prepare(`SELECT id, parsed_json FROM live_picks WHERE id IN (SELECT value FROM json_each(?))`);
+    for (let i = 0; i < changed.length; i += 500)
+      for (const t of textOf.all(JSON.stringify(changed.slice(i, i + 500))) as Array<{ id: number; parsed_json: string }>) texts.set(t.id, t.parsed_json);
+
     const work = (r: (typeof rows)[number]) => {
       let targetLine: number | null = null;
       let overLine: number | null = null;
@@ -2493,7 +2519,7 @@ export class EngineDb {
       let edgeBet: { market: string; pick: string } | null = null;
       let facts: { goalsHome: number | null; goalsAway: number | null; stats: Record<string, [number, number]>; preMatch1x2: [number, number, number] | null; live1x2: [number, number, number] | null; minute: number | null; country: string | null; price?: number | null; sinceGoal?: number | null; youth?: boolean | null; ukHour?: number | null; leagueKey?: string | null } | null = null;
       try {
-        const p = JSON.parse(r.parsed_json) as Partial<ParsedAlert> & { edge?: { bet?: { market?: unknown; pick?: unknown } } };
+        const p = JSON.parse(texts.get(r.id) ?? "{}") as Partial<ParsedAlert> & { edge?: { bet?: { market?: unknown; pick?: unknown } } };
         facts = {
           goalsHome: typeof p.goalsHome === "number" ? p.goalsHome : null,
           goalsAway: typeof p.goalsAway === "number" ? p.goalsAway : null,
@@ -2584,12 +2610,8 @@ export class EngineDb {
     };
     type Row = ReturnType<typeof work>;
     const out: Row[] = [];
-    for (const r of rows) {
-      // Every raw column `work` reads, and the Betfair start date it compares with: the same key, the same figures.
-      const key = [
-        betfairFrom, r.first_seen_at, r.strategy, r.market, r.result, r.parsed_json, r.sent_row, r.sent_at, r.sim_row, r.exchange, r.manual_bet,
-        r.exchange_odds, r.competition, r.country, r.bet_odds, r.bet_stake, r.bet_profit,
-      ].join("\u0001");
+    for (const [i, r] of rows.entries()) {
+      const key = keys[i]!;
       const kept = this.winLossRowMemo.get(r.id);
       let row: Row;
       if (kept && kept.key === key) row = kept.row as Row;

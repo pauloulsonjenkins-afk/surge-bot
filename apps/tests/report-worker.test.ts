@@ -122,6 +122,13 @@ test("Leagues > Profit is the same from the worker as from the engine's thread",
   }
 });
 
+test("hit-rate stats, the LAY page and \"by method\" are the same on the worker as on the engine's thread", async () => {
+  for (const [name, args] of [["hit-rate", [null, null, "all", null]], ["hit-rate", [30, "blistering momentum", "sim", null]], ["lay", []], ["by-method", []]] as const) {
+    const fromWorker = await workerReport(name, [...args], db.resultsVersion());
+    assert.deepEqual(steady(fromWorker), steady(runReport(db, name, [...args])), name);
+  }
+});
+
 test("the hourly finders' searches are the same on the worker as on the engine's thread", async () => {
   const lay = await workerReport("lay-find", [], db.resultsVersion());
   assert.deepEqual(steady(lay), steady(runReport(db, "lay-find", [])));

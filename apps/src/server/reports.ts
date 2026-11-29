@@ -14,7 +14,10 @@ import { goldenFinds, goldenReport } from "./golden";
 import { findLayIdeas } from "./lay-finder";
 import { computeWinLoss } from "./winloss";
 import { computeStrategyWeeks } from "./strategy-weeks";
-import { buildStrategiesReport } from "./http";
+import { buildStrategiesReport, layReport } from "./http";
+import { computeHitRateContext } from "./winloss";
+import { computeByMethod } from "./by-method";
+import type { PickMode } from "../storage/engine-db";
 import { strategyAdvice } from "./strategy-advice";
 import { workOutLeagueForm } from "./league-form";
 import { sendingReport } from "./sending-report";
@@ -56,6 +59,15 @@ export const REPORTS = {
   // engine's thread.
   // The Golden finder's hourly search, strict and wide (golden.ts goldenFinds): the engine watches what it finds.
   "golden-find": (db: EngineDb): Record<string, unknown> => goldenFinds(db) as unknown as Record<string, unknown>,
+  // Hit-rate figures for a period, strategy and mode (GET /internal/stats), with the odds and return beside them.
+  "hit-rate": (db: EngineDb, days: number | null, strategy: string | null, mode: string, since: string | null): Record<string, unknown> => ({
+    ...db.hitRateStats(days, strategy, parsePickMode(mode) as PickMode, since),
+    context: computeHitRateContext(db, db.statsSettledIds(days, strategy, parsePickMode(mode) as PickMode, since), since),
+  }),
+  // The LAY page: each LAY group and the lay ideas not already laid.
+  lay: (db: EngineDb): Record<string, unknown> => layReport(db),
+  // Bets placed by hand against bets GoalBrew placed itself (by-method.ts).
+  "by-method": (db: EngineDb): Record<string, unknown> => ({ ...computeByMethod(db), at: new Date().toISOString() }),
   // The lay finder's search (lay-finder.ts findLayIdeas): the engine lays what it finds.
   "lay-find": (db: EngineDb): Record<string, unknown> => ({ list: findLayIdeas(db) }),
   sending: (db: EngineDb, exchangeConfigured: boolean, direct: boolean): Record<string, unknown> => sendingReport(db, exchangeConfigured, direct),

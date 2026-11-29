@@ -102,7 +102,7 @@ import { currentStake, getBank } from "../inplayguru/stake";
 import { addMatchName, betPickNow, pickSegments, strategyLabel, getSendingSettings, recordSimBets, saveSendingSettings } from "../inplayguru/bet-feed";
 import { getPublicView, setPublicView } from "./access-settings";
 import { handleUsersRoute } from "./users-routes";
-import { ALL_TIME, computeHitRateContext, computePickProfits, computeSinceModeReturns, computeSparks, computeStrategyEquity, computeStrategyForm, computeStrategyReturns, computeWinLoss, getWinLossSettings, saveWinLossSettings } from "./winloss";
+import { ALL_TIME, computePickProfits, computeSinceModeReturns, computeSparks, computeStrategyEquity, computeStrategyForm, computeStrategyReturns, computeWinLoss, getWinLossSettings, saveWinLossSettings } from "./winloss";
 import { log } from "./log";
 import { cachedReport, cachedReportVia, freshReportVia, clearReportCache, TODAY_TTL_MS } from "./report-cache";
 import { reportTimings } from "./report-timings";
@@ -124,7 +124,6 @@ import { computeStrategyWeeks } from "./strategy-weeks";
 import { goldenReport, unwatchSegment, watchSegment } from "./golden";
 import { setGoldenNotify } from "./golden-notify";
 import { similarAlertsFor } from "./similar-alerts";
-import { computeByMethod } from "./by-method";
 import { computeDripReport } from "./drip-shadow-report";
 import { archiveRows, getArchived, setArchived } from "./archive";
 import { FEATURES, type Feature, type RuleItem } from "./segments";
@@ -151,8 +150,8 @@ const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
 class BodyTooLarge extends Error {}
 
-/** The LAY section: each LAY group (what it lays and why) and the lay ideas not already laid. */
-function layReport(db: EngineDb): Record<string, unknown> {
+/** The LAY section: each LAY group (what it lays and why) and the lay ideas not already laid. A report on the worker (reports.ts "lay"). */
+export function layReport(db: EngineDb): Record<string, unknown> {
   const groups = layGroups(db);
   const ideas = layIdeas(db);
   const records = new Map(layGroupRecords(db).map((r) => [r.key, r]));
@@ -585,15 +584,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       const strategy = url.searchParams.get("strategy")?.trim().slice(0, 120) || null;
       const mode = parsePickMode(url.searchParams.get("mode"));
       const since = sinceParam(url) ?? (days === null ? null : daysBack(days));
-      send(
-        res,
-        200,
-        memoized(db, `stats:${since}:${strategy ?? ""}:${mode}`, () => ({
-          ...db.hitRateStats(days, strategy, mode, since),
-          // The odds, break-even hit rate, range, return and profit that the headline figures need beside them.
-          context: computeHitRateContext(db, db.statsSettledIds(days, strategy, mode, since), since),
-        }), true),
-      );
+      // On the report worker (reports.ts "hit-rate"): on this thread it held up alerts and bets for 5.5 s (29 Nov 2026).
+      send(res, 200, await cachedReportVia(db, `stats:${since}:${strategy ?? ""}:${mode}`, "hit-rate", [days, strategy, mode, since]));
       return;
     }
 
@@ -709,7 +701,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
     // The LAY section: each LAY group and the lay ideas (lay-groups.ts, lay-finder.ts).
     if (req.method === "GET" && path === "/internal/lay-groups") {
       if (!requireAdmin(req, res)) return;
-      send(res, 200, layReport(db));
+      // On the report worker: on this thread it held up alerts and bets for 2.6 s a view (29 Nov 2026).
+      send(res, 200, await cachedReportVia(db, "lay", "lay", []));
       return;
     }
     if (req.method === "POST" && (path === "/internal/lay-groups/watch" || path === "/internal/lay-groups/unwatch")) {
@@ -725,7 +718,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
             throw new Error("Which idea?");
           watchLayGroup(db, body.strategyKey, body.source, rule as Feature[], typeof body.why === "string" ? body.why.slice(0, 300) : "");
         }
-        send(res, 200, layReport(db));
+        send(res, 200, await freshReportVia(db, "lay", []));
       } catch (err) {
         send(res, 400, { error: err instanceof Error ? err.message : "Couldn't do that." });
       }
@@ -1373,7 +1366,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
     // Bets placed by hand against bets GoalBrew placed itself, by period (by-method.ts): information only.
     if (path === "/internal/by-method" && req.method === "GET") {
       if (!requireAdmin(req, res)) return;
-      send(res, 200, { ...cachedReport(db, `by-method:${ukDateOf(new Date())}`, () => ({ ...computeByMethod(db), at: new Date().toISOString() })) });
+      send(res, 200, await cachedReportVia(db, `by-method:${ukDateOf(new Date())}`, "by-method", []));
       return;
     }
 
