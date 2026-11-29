@@ -38,6 +38,7 @@ import type { StrategyReturn } from "./winloss";
 import { sendPush } from "./push";
 import { log } from "./log";
 import { getGoldenNotify } from "./golden-notify";
+import { reportWorkerReady, workerReport } from "./report-client";
 
 const CUSTOM_KEY = "custom_segments";
 const FOUND_KEY = "golden_suggestions";
@@ -108,7 +109,7 @@ function saveCustom(db: EngineDb, list: CustomSegment[]): void {
 const ruleId = (rule: RuleItem[]) => [...rule].sort().join("+").toLowerCase();
 
 /** Starts watching a suggested slice from now. `auto` marks one the finder added itself (watched quietly). */
-export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[], now = new Date(), auto = false): CustomSegment {
+export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[], now = new Date(), auto = false, quietLog = false): CustomSegment {
   // The finder makes one or two parts; a slice set up by hand may add a third (e.g. leaving out some countries). One place at most.
   if (!Array.isArray(rule) || rule.length === 0 || rule.length > 3 || !rule.every(isRuleItem) || rule.filter((r) => isPlaceRule(r)).length > 1)
     throw new Error("That isn't a rule the finder makes.");
@@ -118,7 +119,7 @@ export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[]
   if (segmentsOf(key).some((s) => s.id === id || (s.rule && ruleId(s.rule) === ruleId(rule)))) throw new Error("That one is already being watched.");
   const c: CustomSegment = { strategyKey: key, id, rule, since: now.toISOString(), ...(auto ? { auto: true } : {}) };
   saveCustom(db, [...list, c]);
-  log.info(`Golden: now watching ${ruleLabel(rule)} for ${displayName(db, key)}${auto ? " (found by the finder, watched quietly)" : ""}.`);
+  if (!quietLog) log.info(`Golden: now watching ${ruleLabel(rule)} for ${displayName(db, key)}${auto ? " (found by the finder, watched quietly)" : ""}.`);
   return c;
 }
 
@@ -232,8 +233,29 @@ export interface GoldenSuggestion {
 
 const byShrunk = (a: GoldenSuggestion, b: GoldenSuggestion) => (b.shrunk ?? b.slice.low) - (a.shrunk ?? a.slice.low) || b.slice.low - a.slice.low;
 
+/**
+ * How hard the finder looks. STRICT is what it suggests: the tests in the header. WIDE is the net it also watches by itself
+ * (owner, 29 Nov 2026: "auto watch strategies, not ask me to watch them. Keep firing them in loads and loads"): any slice
+ * of MIN_IN+ picks in profit overall (+2% or better) and in both halves of the record, doing better than the rest of its
+ * strategy, places included, with no further checks. Many of these are luck, and that is fine for watching: each is
+ * counted only from the day it is watched, in Sim, so the matches that found it can't confirm it, and real money only
+ * follows the stages (and the auto-adjust's small trial stakes at the trial stage).
+ */
+export interface FinderHow {
+  minRoi: number;
+  /** How far ahead of the rest of the strategy it must be in each half. */
+  beatBy: number;
+  /** The "not one place's doing" checks (leagueRobustness, leagueOutRobustness, a one-league slice's likely range). */
+  robust: boolean;
+  perStrategy: number;
+  placesPerStrategy: number;
+  total: number;
+}
+export const STRICT: FinderHow = { minRoi: 0.04, beatBy: 0.05, robust: true, perStrategy: 2, placesPerStrategy: 1, total: 12 };
+export const WIDE: FinderHow = { minRoi: 0.02, beatBy: 0, robust: false, perStrategy: 200, placesPerStrategy: 200, total: 5000 };
+
 /** The finder: new slices worth watching, best first. */
-export function findGolden(db: EngineDb): GoldenSuggestion[] {
+export function findGolden(db: EngineDb, how: FinderHow = STRICT): GoldenSuggestion[] {
   const { price } = pricingInputs(db);
   const by = new Map<string, Row[]>();
   for (const r of db.listResultsForWinLoss("1970-01-01T00:00:00.000Z")) {
@@ -269,18 +291,18 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
       const rest = all.filter((r) => !test(r.facts));
       const s = stats(inn);
       const o = stats(rest);
-      if (s.roi === null || o.roi === null || s.roi < 0.04) continue;
+      if (s.roi === null || o.roi === null || s.roi < how.minRoi || s.roi <= o.roi) continue;
       // Ranked by this, not filtered: a slice of a losing strategy can still be the part that works (what Golden is
       // for), but it starts further back than the same figures in a strategy that is level.
       const shrunk = shrunkRoi(s.roi, s.n, parent.roi ?? 0);
       const halves = [(r: Row) => r.at < mid, (r: Row) => r.at >= mid].map((h) => ({ slice: stats(inn.filter(h)), rest: stats(rest.filter(h)) }));
-      if (!halves.every((h) => h.slice.roi !== null && h.rest.roi !== null && h.slice.n >= 10 && h.slice.roi > 0 && h.slice.roi - h.rest.roi >= 0.05)) continue;
+      if (!halves.every((h) => h.slice.roi !== null && h.rest.roi !== null && h.slice.n >= 10 && h.slice.roi > 0 && h.slice.roi - h.rest.roi >= how.beatBy)) continue;
       // Not one place's doing: across countries (leagueRobustness); a country slice across its leagues; a one-league
       // slice, which can't be split further, only with its whole likely range above break-even.
       const place = rule.find((r) => isPlaceRule(r));
-      if (place?.startsWith("league:") && !(s.low !== null && s.low > 0)) continue;
+      if (how.robust && place?.startsWith("league:") && !(s.low !== null && s.low > 0)) continue;
       const leagues = !place ? leagueRobustness(inn) : place.startsWith("country:") ? leagueOutRobustness(inn) : undefined;
-      if (leagues && !leagues.ok) continue;
+      if (how.robust && leagues && !leagues.ok) continue;
       (place ? foundPlaces : found).push({
         leagues,
         shrunk,
@@ -297,9 +319,19 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
     // and its best place slice.
     found.sort(byShrunk);
     foundPlaces.sort(byShrunk);
-    out.push(...found.slice(0, 2), ...foundPlaces.slice(0, 1));
+    out.push(...found.slice(0, how.perStrategy), ...foundPlaces.slice(0, how.placesPerStrategy));
   }
-  return out.sort(byShrunk).slice(0, 12);
+  return out.sort(byShrunk).slice(0, how.total);
+}
+
+/** What the finder found: what it suggests (STRICT) and the wider net it also watches (WIDE). */
+export interface GoldenFinds {
+  strict: GoldenSuggestion[];
+  wide: GoldenSuggestion[];
+}
+/** Both searches, for the report worker (reports.ts "golden-find"). Reads only. */
+export function goldenFinds(db: EngineDb): GoldenFinds {
+  return { strict: findGolden(db), wide: findGolden(db, WIDE) };
 }
 
 /**
@@ -345,7 +377,13 @@ function goldenSuggestions(db: EngineDb, now = new Date(), force = false): { at:
  * auto-adjust's trial stake. The Strategies page no longer lists watched slices at all, so there is nothing to bury.
  * Weaker finds are still held back by the league check in findGolden (leagueRobustness).
  */
-export const QUIET_LIMITS = { perStrategy: 3, total: 24, perWeek: 7, retireAfterDays: 14, fewPicks: 10, losingFrom: 30 };
+/**
+ * Raised again on 29 Nov 2026 (owner: "auto watch strategies, not ask me to watch them. Keep firing them in loads and
+ * loads. Lets maximise our chances"): every STRICT find is watched, without limit, and the WIDE net within these, which
+ * count only the finder's own slices. They are there to keep the reports and pages quick; retiring the ones going
+ * nowhere (below) makes room. No weekly limit any more.
+ */
+export const QUIET_LIMITS = { perStrategy: 60, total: 600, retireAfterDays: 14, fewPicks: 10, losingFrom: 30 };
 
 /**
  * Retires the finder's own slices (auto, never one the admin chose or bets on its own) that aren't going anywhere: after
@@ -379,13 +417,17 @@ export const PROVEN = { roi: 0.1, bets: 50 };
 export const isProven = (g: GoldenSuggestion) => g.slice.n >= PROVEN.bets && g.slice.roi >= PROVEN.roi;
 
 /**
- * Hourly: the finder's new ideas are watched at once, quietly (no notification) and counted from today, within
- * QUIET_LIMITS (the rest stay as suggestions on the Golden page, to watch by hand). Each is kept on `TOLD_KEY` once
- * handled, so stopping one by hand (Golden page) doesn't bring it straight back next run.
+ * Hourly: the finder's new ideas are watched at once, quietly (no notification) and counted from today: every STRICT
+ * find, and the WIDE net within QUIET_LIMITS, best first. Each is kept on `TOLD_KEY` once handled, so stopping one by
+ * hand (Golden page) doesn't bring it straight back next run. `finds`: worked out on the report worker
+ * (autoWatchGoldenFindsOffThread); without them, both searches are made here.
  */
-export function autoWatchGoldenFinds(db: EngineDb, now = new Date()): CustomSegment[] {
+export function autoWatchGoldenFinds(db: EngineDb, now = new Date(), finds?: GoldenFinds): CustomSegment[] {
   retireQuietSlices(db, now);
-  const { list } = goldenSuggestions(db, now);
+  // The page's suggestions, kept fresh by this hourly search when it comes from the worker.
+  if (finds) db.setSetting(FOUND_KEY, JSON.stringify({ at: now.toISOString(), list: finds.strict }));
+  const list = finds?.strict ?? goldenSuggestions(db, now).list;
+  const wide = finds?.wide ?? findGolden(db, WIDE);
   let told: string[] = [];
   try {
     told = JSON.parse(db.getSetting(TOLD_KEY) ?? "[]") as string[];
@@ -397,36 +439,53 @@ export function autoWatchGoldenFinds(db: EngineDb, now = new Date()): CustomSegm
   const quiet = loadCustomSegments(db).filter((c) => c.auto);
   const per = new Map<string, number>();
   for (const c of quiet) per.set(c.strategyKey, (per.get(c.strategyKey) ?? 0) + 1);
-  // At most perWeek new ones in any 7 days (11 Nov 2026): every slice watched is another chance for luck to look like
-  // skill, so the finder's best few are taken and the rest wait. One added this week can't have been retired yet
-  // (retireAfterDays is longer), so the list itself is the count.
-  const thisWeek = quiet.filter((c) => now.getTime() - Date.parse(c.since) < 7 * 86_400_000).length;
-  let room = Math.min(QUIET_LIMITS.total - quiet.length, QUIET_LIMITS.perWeek - thisWeek);
+  let room = QUIET_LIMITS.total - quiet.length;
+  const toldSet = new Set(told);
   const fresh: GoldenSuggestion[] = [];
+  const taken = new Set<string>();
+  // Every strict find (what the Golden page used to ask about). One stopped by hand stays stopped (it is on `told`).
   for (const g of list) {
-    if (told.includes(id(g))) continue;
-    // A proven one (15 Nov 2026, the owner): +10% or better over 50+ priced bets is always watched, outside the limits below.
-    // Watching is Sim only; going Live is still the owner's switch. One stopped by hand stays stopped (it is on `told`).
-    if (isProven(g)) {
-      fresh.push(g);
-      continue;
-    }
-    if (room <= 0 || (per.get(g.strategyKey) ?? 0) >= QUIET_LIMITS.perStrategy) continue;
+    if (toldSet.has(id(g)) || taken.has(id(g))) continue;
     fresh.push(g);
+    taken.add(id(g));
+  }
+  // The wide net, best first, within the limits.
+  for (const g of [...wide].sort(byShrunk)) {
+    if (toldSet.has(id(g)) || taken.has(id(g))) continue;
+    if (room <= 0) break;
+    if ((per.get(g.strategyKey) ?? 0) >= QUIET_LIMITS.perStrategy) continue;
+    fresh.push(g);
+    taken.add(id(g));
     per.set(g.strategyKey, (per.get(g.strategyKey) ?? 0) + 1);
     room--;
   }
   if (fresh.length === 0) return [];
-  db.setSetting(TOLD_KEY, JSON.stringify([...told, ...fresh.map(id)].slice(-200)));
+  db.setSetting(TOLD_KEY, JSON.stringify([...told, ...fresh.map(id)].slice(-5000)));
   const added: CustomSegment[] = [];
   for (const g of fresh) {
     try {
-      added.push(watchSegment(db, g.strategyKey, g.rule, now, true));
+      added.push(watchSegment(db, g.strategyKey, g.rule, now, true, true));
     } catch (err) {
       log.warn(`Golden finder: couldn't watch ${g.label} for ${g.strategy}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  if (added.length > 0) log.info(`Golden finder: now watching ${added.length} more slice(s) quietly, in Sim, counted from today.`);
   return added;
+}
+
+/**
+ * The hourly search and watch, with the searching done on the report worker (both searches try thousands of slices: too
+ * long for the engine's own thread). Without the worker, as autoWatchGoldenFinds does it. Never throws.
+ */
+export async function autoWatchGoldenFindsOffThread(db: EngineDb, now = new Date()): Promise<CustomSegment[]> {
+  try {
+    if (!reportWorkerReady()) return autoWatchGoldenFinds(db, now);
+    const finds = (await workerReport("golden-find", [], db.resultsVersion())) as unknown as GoldenFinds;
+    return autoWatchGoldenFinds(db, now, finds);
+  } catch (err) {
+    log.warn(`Golden finder failed (it runs again within the hour): ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
 }
 
 export type GoldenStatus = "quiet" | "candidate" | "trial" | "full" | "not holding up";

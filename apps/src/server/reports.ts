@@ -10,7 +10,7 @@ import type { EngineDb } from "../storage/engine-db";
 import { parsePickMode } from "../storage/engine-db";
 import { reportTimings } from "./report-timings";
 import { todaySnapshot } from "./today";
-import { goldenReport } from "./golden";
+import { goldenFinds, goldenReport } from "./golden";
 import { computeWinLoss } from "./winloss";
 import { computeStrategyWeeks } from "./strategy-weeks";
 import { buildStrategiesReport } from "./http";
@@ -53,6 +53,8 @@ export const REPORTS = {
   }),
   // The Sending page (sending-report.ts): whether the Betfair link is set up and GoalBrew bets itself come from the
   // engine's thread.
+  // The Golden finder's hourly search, strict and wide (golden.ts goldenFinds): the engine watches what it finds.
+  "golden-find": (db: EngineDb): Record<string, unknown> => goldenFinds(db) as unknown as Record<string, unknown>,
   sending: (db: EngineDb, exchangeConfigured: boolean, direct: boolean): Record<string, unknown> => sendingReport(db, exchangeConfigured, direct),
   // The league form and its backtest, for the hourly refresh (league-form.ts refreshLeagueFormOffThread): worked out
   // here, stored by the engine's thread. Not a page's report, so it isn't cached.

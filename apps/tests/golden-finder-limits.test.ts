@@ -31,7 +31,8 @@ test("quiet slices going nowhere are retired after 14 days; chosen, bet-on and y
   assert.deepEqual(loadCustomSegments(db).map((c) => c.id).sort(), ["f-apart2", "f-min70", "f-redcard"]);
 });
 
-test("the finder's limits are 3 per strategy and 24 in all", () => {
-  assert.equal(QUIET_LIMITS.perStrategy, 3);
-  assert.equal(QUIET_LIMITS.total, 24);
+test("the finder's own slices: up to 60 per strategy and 600 in all (owner, 29 Nov 2026: \"loads and loads\")", () => {
+  assert.equal(QUIET_LIMITS.perStrategy, 60);
+  assert.equal(QUIET_LIMITS.total, 600);
+  assert.ok(!("perWeek" in QUIET_LIMITS), "no weekly limit");
 });

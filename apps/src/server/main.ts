@@ -41,7 +41,8 @@ import { logHorseResults } from "./horse-results";
 import { settleHorseTips } from "./horse-bsp";
 import { fillClashChoices } from "./clash-choices";
 import { maybeAutoAdjust } from "./auto-adjust";
-import { autoWatchGoldenFinds, loadCustomSegments, monitorGoldenBets } from "./golden";
+import { autoWatchGoldenFindsOffThread, loadCustomSegments, monitorGoldenBets } from "./golden";
+import { autoWatchLayIdeas } from "./lay-finder";
 import { notifyBetResults } from "./bet-result-notify";
 import { maybeSendDripReport } from "./drip-shadow-report";
 import { monitorLayBadges } from "./lay-badges";
@@ -206,15 +207,23 @@ async function main(): Promise<void> {
   // the Golden finder's new ideas are watched at once, quietly (golden.ts: Sim only, counted from today, checked across
   // countries; the heavy search itself is redone at most every 6 hours), and how each strategy does in each league is
   // worked out again for the league filters and alerts (league-form.ts).
-  const analysisCheck = setInterval(() => {
+  // Watching is done without asking (owner, 29 Nov 2026: "auto watch strategies, not ask me to watch them"): Golden's
+  // finds, strict and wide (searched on the report worker), and the lay ideas, all in Sim.
+  const findAndWatch = () => {
+    void autoWatchGoldenFindsOffThread(db);
     try {
-      timed("Golden finder", () => autoWatchGoldenFinds(db));
+      timed("lay ideas", () => autoWatchLayIdeas(db));
     } catch (err) {
-      log.warn(`Golden finder failed: ${err instanceof Error ? err.message : String(err)}`);
+      log.warn(`Lay ideas failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+  const analysisCheck = setInterval(() => {
+    findAndWatch();
     void refreshLeagueFormOffThread(db);
   }, 3_600_000);
   analysisCheck.unref();
+  // And once soon after start, so a deploy doesn't wait an hour for new finds to be watched.
+  setTimeout(findAndWatch, 120_000).unref();
   // And once soon after start, so a new deploy doesn't wait an hour for it (a stored copy is used meanwhile).
   setTimeout(() => void refreshLeagueFormOffThread(db), 90_000).unref();
 

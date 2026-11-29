@@ -16,7 +16,8 @@ import { strategyLabel } from "../inplayguru/bet-feed";
 import { displayName } from "../inplayguru/strategy-names";
 import { pricingInputs } from "./winloss";
 import { FEATURES, finderFeatures, ruleLabel, ruleTest, type Feature } from "./segments";
-import { layGroups } from "../inplayguru/lay-groups";
+import { layGroups, watchLayGroup } from "../inplayguru/lay-groups";
+import { log } from "./log";
 
 // v2: ideas from before LAY groups were left out are dropped, not shown for up to 6 hours.
 const FOUND_KEY = "lay_ideas_v2";
@@ -116,4 +117,40 @@ export function layIdeas(db: EngineDb, now = new Date(), force = false): { at: s
   const fresh = { at: now.toISOString(), list: findLayIdeas(db) };
   db.setSetting(FOUND_KEY, JSON.stringify(fresh));
   return fresh;
+}
+
+const TOLD_KEY = "lay_ideas_told";
+
+/**
+ * Hourly (owner, 29 Nov 2026: "auto watch strategies, not ask me to watch them"): every lay idea not already laid is laid
+ * at once, in Sim at a £2 liability, as watching one by hand did. Each is remembered once laid, so one stopped by hand
+ * (LAY page) isn't laid again. Real money stays the owner's switch. Returns the headers laid.
+ */
+export function autoWatchLayIdeas(db: EngineDb, now = new Date()): string[] {
+  const groups = layGroups(db);
+  const laid = new Set(groups.filter((g) => g.lays).map((g) => `${g.lays}#${[...(g.rule ?? [])].sort().join("+")}`));
+  const whole = new Set(groups.filter((g) => g.whole && g.lays).map((g) => g.lays!));
+  let told: string[] = [];
+  try {
+    told = JSON.parse(db.getSetting(TOLD_KEY) ?? "[]") as string[];
+  } catch {
+    told = [];
+  }
+  const added: string[] = [];
+  const newlyTold: string[] = [];
+  for (const i of layIdeas(db, now).list) {
+    const id = `${i.strategyKey}#${[...i.rule].sort().join("+")}`;
+    if (told.includes(id) || whole.has(i.strategyKey) || laid.has(id)) continue;
+    newlyTold.push(id);
+    try {
+      const why = `Found by the lay finder and laid by itself: ${Math.round(i.laidRoi * 1000) / 10}% per £1 of liability laid over ${i.n} picks, in profit in both halves.`;
+      added.push(watchLayGroup(db, i.strategyKey, i.source, i.rule, why, now).header);
+    } catch (err) {
+      log.warn(`Lay finder: couldn't lay ${i.label} for ${i.strategy}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (newlyTold.length > 0) db.setSetting(TOLD_KEY, JSON.stringify([...told, ...newlyTold].slice(-2000)));
+  // The ideas just laid drop off the list.
+  if (added.length > 0) layIdeas(db, now, true);
+  return added;
 }

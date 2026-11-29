@@ -123,46 +123,27 @@ test("a slice's return is pulled towards its strategy's, more so the fewer picks
   assert.ok(shrunkRoi(0.1, 200, 0.1) === 0.1, "a slice no different from its strategy stays put");
 });
 
-/** Fills the week's allowance with finder slices on other strategies (two each, so no per-strategy limit gets in the way). */
+/** Many finder slices added this week, on other strategies. */
 function fillWeek(db: EngineDb, now: Date): void {
   const keys = ["blistering momentum", "dominant momentum 0-0", "action-packed", "early pressure with low score"];
-  for (let i = 0; i < QUIET_LIMITS.perWeek; i++) watchSegment(db, keys[i % keys.length]!, [i < keys.length ? "score00" : "apart1"], new Date(now.getTime() - (i + 1) * 3_600_000), true);
+  for (let i = 0; i < 8; i++) watchSegment(db, keys[i % keys.length]!, [i < keys.length ? "score00" : "apart1"], new Date(now.getTime() - (i + 1) * 3_600_000), true);
 }
 
-test("the finder watches at most seven new slices in any week", () => {
-  assert.equal(QUIET_LIMITS.perWeek, 7);
-  setCustomSegments([]);
-  const db = new EngineDb(":memory:", () => {});
-  loadCustomSegments(db);
-  const now = new Date();
-  // The week's allowance already added by the finder: no room, whatever it has found.
-  fillWeek(db, now);
-  db.setSetting(
-    "golden_suggestions",
-    JSON.stringify({ at: now.toISOString(), list: [{ strategyKey: "time to fight", strategy: "Time to fight", rule: ["apart1"], label: "1 goal apart", slice: { n: 60, hits: 40, roi: 0.05, low: 0.01 }, rest: { n: 200, roi: -0.02 }, halves: [] }] }),
-  );
-  assert.deepEqual(autoWatchGoldenFinds(db, now), []);
-  // Eight days on, those three are no longer "this week": the find is taken.
-  const later = new Date(now.getTime() + 8 * 86_400_000);
-  db.setSetting("golden_suggestions", JSON.stringify({ at: later.toISOString(), list: JSON.parse(db.getSetting("golden_suggestions")!).list }));
-  assert.equal(autoWatchGoldenFinds(db, later).length, 1);
-  setCustomSegments([]);
-});
-
-test("a find with +10% or better over 50+ bets is watched whatever the weekly limit, and one stopped by hand stays stopped", () => {
+test("every find the Golden page used to ask about is watched by itself, however many came this week, and one stopped by hand stays stopped", () => {
   setCustomSegments([]);
   const db = new EngineDb(":memory:", () => {});
   loadCustomSegments(db);
   const now = new Date();
   fillWeek(db, now);
   const find = (rule: string[], n: number, roi: number) => ({ strategyKey: "time to fight", strategy: "Time to fight", rule, label: rule.join("+"), slice: { n, hits: n / 2, roi, low: 0.01 }, rest: { n: 200, roi: -0.02 }, halves: [] });
-  db.setSetting("golden_suggestions", JSON.stringify({ at: now.toISOString(), list: [find(["apart1"], 49, 0.3), find(["apart2"], 60, 0.09), find(["goals4"], 50, 0.1)] }));
-  // The week's allowance is used, so only the one that is proven (50 bets, +10%) gets in; 49 bets or 9% don't.
-  const added = autoWatchGoldenFinds(db, now);
-  assert.deepEqual(added.map((c) => c.rule), [["goals4"]]);
+  const strict = [find(["apart1"], 49, 0.3), find(["homeDown1"], 60, 0.09), find(["goals4"], 50, 0.1)];
+  const added = autoWatchGoldenFinds(db, now, { strict: strict as never, wide: [] });
+  assert.deepEqual(added.map((c) => c.rule).sort(), [["apart1"], ["goals4"], ["homeDown1"]]);
+  assert.ok(added.every((c) => c.auto), "marked as the finder's own");
+  assert.deepEqual(JSON.parse(db.getSetting("golden_suggestions")!).list.length, 3, "the page's suggestions are kept fresh too");
   // Stopped by hand, it isn't added again.
   unwatchSegment(db, "time to fight", added[0]!.id);
-  assert.equal(autoWatchGoldenFinds(db, now).length, 0);
+  assert.equal(autoWatchGoldenFinds(db, now, { strict: strict as never, wide: [] }).length, 0);
   setCustomSegments([]);
 });
 test("across leagues: a slice that only works in one country is not suggested; one that holds without its best country is", () => {
