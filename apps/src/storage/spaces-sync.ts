@@ -42,8 +42,9 @@
  *           the lease back and takes changes again.
  */
 import { GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { createReadStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { dirname, posix } from "node:path";
 import type { SpacesConfig } from "../server/server-env";
 import type { EngineDb } from "./engine-db";
@@ -57,10 +58,26 @@ export interface BackupStore {
   dailyKey(day: string): string;
   restoreTo(localPath: string): Promise<"restored" | "no-backup-yet">;
   upload(key: string, bytes: Buffer): Promise<void>;
+  /** Uploads a file straight from disk, never holding it all in memory (SpacesSync; a stand-in may leave it out). */
+  uploadFile?(key: string, path: string): Promise<void>;
   readLease(): Promise<Lease | null>;
   writeLease(owner: string, born: number, state?: LeaseState): Promise<void>;
   readRelease(): Promise<Release | null>;
   writeRelease(to: string, uploaded: boolean): Promise<void>;
+}
+
+/**
+ * A file's SHA-256 as hex, read in small pieces: the file is never all in memory, and each piece is a short step for the
+ * engine's thread, with alerts and bets handled in between.
+ */
+export function fileSha256(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    createReadStream(path, { highWaterMark: 256 * 1024 })
+      .on("data", (chunk) => hash.update(chunk))
+      .on("error", reject)
+      .on("end", () => resolve(hash.digest("hex")));
+  });
 }
 
 /** A body's SHA-256 as hex, worked out on Node's thread pool rather than the calling thread. */
@@ -110,17 +127,32 @@ export class SpacesSync implements BackupStore {
   }
 
   async upload(key: string, bytes: Buffer): Promise<void> {
-    const command = new PutObjectCommand({
-      Bucket: this.cfg.bucket,
-      Key: key,
-      Body: bytes,
-      ContentType: "application/vnd.sqlite3",
-      ACL: "private",
-    });
     // The SHA-256 the upload is signed with, worked out off the engine's thread (WebCrypto runs on Node's thread pool) and
     // given to the signer, which then uses it as it is (@smithy/signature-v4 getPayloadHash). Its own hash of the whole
     // database held the engine's thread for 0.8-1.2 s on every backup (stall tracking, 29 Nov 2026).
-    const sha256 = await payloadSha256(bytes);
+    await this.put(key, bytes, undefined, await payloadSha256(bytes));
+  }
+
+  /**
+   * The backup, sent straight from the snapshot file (29 Nov 2026): reading the 117 MB database into memory for each upload
+   * added 150-180 MB every couple of minutes, and with the hourly search on top the engine came within 100 MB of its 1 GB.
+   * Its SHA-256 is read from the file in pieces first, then the file is streamed with its exact length.
+   */
+  async uploadFile(key: string, path: string): Promise<void> {
+    const sha256 = await fileSha256(path);
+    const { size } = await stat(path);
+    await this.put(key, createReadStream(path, { highWaterMark: 256 * 1024 }), size, sha256);
+  }
+
+  private async put(key: string, body: Buffer | NodeJS.ReadableStream, length: number | undefined, sha256: string): Promise<void> {
+    const command = new PutObjectCommand({
+      Bucket: this.cfg.bucket,
+      Key: key,
+      Body: body as Buffer,
+      ...(length !== undefined ? { ContentLength: length } : {}),
+      ContentType: "application/vnd.sqlite3",
+      ACL: "private",
+    });
     command.middlewareStack.add(
       (next) => async (args) => {
         const request = args.request as { headers?: Record<string, string> };
@@ -578,20 +610,24 @@ export class BackupScheduler {
       mkdirSync(dirname(this.snapshotPath), { recursive: true });
       if (existsSync(this.snapshotPath)) rmSync(this.snapshotPath);
       await this.db.snapshotTo(this.snapshotPath);
-      // Read off the engine's thread: readFileSync held it for 0.3-0.4 s on every backup (stall tracking, 28 Nov 2026).
-      const bytes = await readFile(this.snapshotPath);
-
-      await this.sync.upload(this.sync.liveKey, bytes);
+      // Sent straight from the file where the store can (SpacesSync.uploadFile), never all in memory; a stand-in without it
+      // gets the bytes, read off the engine's thread.
+      const send = async (key: string) => {
+        if (this.sync.uploadFile) await this.sync.uploadFile(key, this.snapshotPath);
+        else await this.sync.upload(key, await readFile(this.snapshotPath));
+      };
+      const { size } = await stat(this.snapshotPath);
+      await send(this.sync.liveKey);
 
       const today = new Date().toISOString().slice(0, 10);
       if (this.lastDailyCopy !== today) {
-        await this.sync.upload(this.sync.dailyKey(today), bytes);
+        await send(this.sync.dailyKey(today));
         this.lastDailyCopy = today;
       }
 
       this.status.lastSuccessAt = new Date().toISOString();
       this.status.lastError = null;
-      log.info(`Database backed up to ${this.sync.description} (${bytes.length} bytes).`);
+      log.info(`Database backed up to ${this.sync.description} (${size} bytes).`);
     } finally {
       if (existsSync(this.snapshotPath)) rmSync(this.snapshotPath);
     }
