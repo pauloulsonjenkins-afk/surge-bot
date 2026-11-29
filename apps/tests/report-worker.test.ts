@@ -114,6 +114,14 @@ test("the Sending page's figures are the same from the worker as from the engine
   assert.equal(reportWorkerStatus().done, done + 1);
 });
 
+test("Leagues > Profit is the same from the worker as from the engine's thread", async () => {
+  for (const since of [null, "2026-11-01T00:00:00.000Z"]) {
+    const fromWorker = await workerReport("league-returns", [since], db.resultsVersion());
+    assert.ok(Array.isArray(fromWorker.leagues) && (fromWorker.leagues as unknown[]).length > 0, "leagues listed");
+    assert.deepEqual(steady(fromWorker), steady(runReport(db, "league-returns", [since])), String(since));
+  }
+});
+
 test("a report that fails on the worker is not worked out on the engine's thread: the last copy is shown, or the page is asked to try again", async () => {
   clearReportCache(db);
   // Nothing kept: an error that says to try again, not the report's own error from being run here.

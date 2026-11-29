@@ -63,6 +63,11 @@ export interface BackupStore {
   writeRelease(to: string, uploaded: boolean): Promise<void>;
 }
 
+/** A body's SHA-256 as hex, worked out on Node's thread pool rather than the calling thread. */
+export async function payloadSha256(bytes: Uint8Array): Promise<string> {
+  return Buffer.from(await globalThis.crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+}
+
 export class SpacesSync implements BackupStore {
   private readonly s3: S3Client;
 
@@ -105,15 +110,26 @@ export class SpacesSync implements BackupStore {
   }
 
   async upload(key: string, bytes: Buffer): Promise<void> {
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.cfg.bucket,
-        Key: key,
-        Body: bytes,
-        ContentType: "application/vnd.sqlite3",
-        ACL: "private",
-      }),
+    const command = new PutObjectCommand({
+      Bucket: this.cfg.bucket,
+      Key: key,
+      Body: bytes,
+      ContentType: "application/vnd.sqlite3",
+      ACL: "private",
+    });
+    // The SHA-256 the upload is signed with, worked out off the engine's thread (WebCrypto runs on Node's thread pool) and
+    // given to the signer, which then uses it as it is (@smithy/signature-v4 getPayloadHash). Its own hash of the whole
+    // database held the engine's thread for 0.8-1.2 s on every backup (stall tracking, 29 Nov 2026).
+    const sha256 = await payloadSha256(bytes);
+    command.middlewareStack.add(
+      (next) => async (args) => {
+        const request = args.request as { headers?: Record<string, string> };
+        if (request.headers) request.headers["x-amz-content-sha256"] = sha256;
+        return next(args);
+      },
+      { step: "build", name: "precomputedPayloadSha256" },
     );
+    await this.s3.send(command);
   }
 
   private get leaseKey(): string {

@@ -17,6 +17,7 @@ import { buildStrategiesReport } from "./http";
 import { strategyAdvice } from "./strategy-advice";
 import { workOutLeagueForm } from "./league-form";
 import { sendingReport } from "./sending-report";
+import { BLOCK_FROM, MILESTONES, computeLeagueReturns } from "./league-returns";
 
 export const REPORTS = {
   // Without the Suggestions: the route adds them from the "advice" report below (today.ts todayAdvice), so they are
@@ -44,6 +45,14 @@ export const REPORTS = {
   // here, stored by the engine's thread. Not a page's report, so it isn't cached.
   // The Sending page (sending-report.ts): whether the Betfair link is set up and GoalBrew bets itself come from the
   // engine's thread.
+  // Leagues > Profit: money by league and by strategy within each (league-returns.ts). The blocks are added by the route,
+  // fresh, since they change without a result being written.
+  "league-returns": (db: EngineDb, since: string | null): Record<string, unknown> => ({
+    since,
+    milestones: MILESTONES,
+    blockFrom: BLOCK_FROM,
+    leagues: computeLeagueReturns(db, since),
+  }),
   sending: (db: EngineDb, exchangeConfigured: boolean, direct: boolean): Record<string, unknown> => sendingReport(db, exchangeConfigured, direct),
   "league-form": (db: EngineDb, nowIso: string): Record<string, unknown> => workOutLeagueForm(db, new Date(nowIso)) as unknown as Record<string, unknown>,
 } as const;

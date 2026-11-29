@@ -131,7 +131,7 @@ import { FEATURES, type Feature } from "./segments";
 import { displayName } from "../inplayguru/strategy-names";
 import { leagueFormReport } from "./league-form";
 import { getStoredLeagueForm, leagueLevel } from "../inplayguru/league-form";
-import { BLOCK_FROM, MILESTONES, computeLeagueReturns, getLeagueBlocks, setLeagueBlock } from "./league-returns";
+import { getLeagueBlocks, setLeagueBlock } from "./league-returns";
 import { notPlacedReport, todayAdvice, todayLiveParts, withLiveParts } from "./today";
 import { pickDetail } from "./pick-detail";
 import { historyStatus, leagueProfiles, loadHistory, SEASONS, testAwayLay } from "../history/football-data";
@@ -846,7 +846,10 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
       const sinceParam = new URL(rawUrl, "http://internal").searchParams.get("since");
       const sinceMs = sinceParam ? Date.parse(sinceParam) : NaN;
       const since = Number.isFinite(sinceMs) ? new Date(sinceMs).toISOString() : null;
-      send(res, 200, { since, milestones: MILESTONES, blockFrom: BLOCK_FROM, leagues: computeLeagueReturns(db, since), blocks: getLeagueBlocks(db) });
+      // Worked out on the report worker and reused like the other reports: on this thread it held up alerts and bets for
+      // 3.8 s on every view (stall tracking, 29 Nov 2026). Which strategies are stopped where is read fresh.
+      const body = await cachedReportVia(db, `league-returns:${since}`, "league-returns", [since]);
+      send(res, 200, { ...body, blocks: getLeagueBlocks(db) });
       return;
     }
 
