@@ -69,6 +69,69 @@ function add(t: Tally, hit: boolean, priced: { stake: number; profit: number } |
   }
 }
 
+/**
+ * LEAGUES > PROFIT AS SENT (29 Nov 2026). Every league's figures in full came to 2.4 MB: 790 leagues, 6,156 strategy
+ * entries and 20,838 tallies, each eight named numbers with every float digit, most Live tallies empty. Copying that
+ * from the report worker and writing it out held the engine's thread for up to 1.6 s per view. As sent, a tally is its
+ * eight numbers in order, £ figures to 4 decimal places and the return sums to 6 (far below anything the page shows),
+ * and a way of counting with no picks is left out. The site writes it back out in full (expandLeagueReturns, and
+ * apps/web/src/lib/league-returns-compact.ts), so the page gets exactly the figures it had.
+ */
+export type CompactTally = [picks: number, won: number, lost: number, counted: number, staked: number, profit: number, sumR: number, sumR2: number];
+/** l = Live, s = Sim, a = all picks; each left out when it has none. */
+export interface CompactModes {
+  l?: CompactTally;
+  s?: CompactTally;
+  a?: CompactTally;
+}
+export interface CompactLeagueReturn {
+  key: string;
+  league: string;
+  country: string | null;
+  modes: CompactModes;
+  byStrategy: Record<string, CompactModes>;
+}
+
+const round = (x: number, dp: number) => {
+  const f = 10 ** dp;
+  return Math.round(x * f) / f;
+};
+const compactTally = (t: Tally): CompactTally => [t.picks, t.won, t.lost, t.counted, round(t.staked, 4), round(t.profit, 4), round(t.sumR, 6), round(t.sumR2, 6)];
+function compactModes(m: Modes): CompactModes {
+  const out: CompactModes = {};
+  // A tally with no picks has nothing else in it either (add() counts every pick).
+  if (m.live.picks > 0) out.l = compactTally(m.live);
+  if (m.sim.picks > 0) out.s = compactTally(m.sim);
+  if (m.all.picks > 0) out.a = compactTally(m.all);
+  return out;
+}
+
+/** The figures as sent to the site (see above). */
+export function compactLeagueReturns(leagues: LeagueReturn[]): CompactLeagueReturn[] {
+  return leagues.map((l) => ({
+    key: l.key,
+    league: l.league,
+    country: l.country,
+    modes: compactModes(l.modes),
+    byStrategy: Object.fromEntries(Object.entries(l.byStrategy).map(([s, m]) => [s, compactModes(m)])),
+  }));
+}
+
+const expandTally = (t: CompactTally | undefined): Tally =>
+  t ? { picks: t[0], won: t[1], lost: t[2], counted: t[3], staked: t[4], profit: t[5], sumR: t[6], sumR2: t[7] } : empty();
+const expandModes = (m: CompactModes): Modes => ({ live: expandTally(m.l), sim: expandTally(m.s), all: expandTally(m.a) });
+
+/** The figures written out in full again: for a site from before 29 Nov 2026, which reads them that way. */
+export function expandLeagueReturns(leagues: CompactLeagueReturn[]): LeagueReturn[] {
+  return leagues.map((l) => ({
+    key: l.key,
+    league: l.league,
+    country: l.country,
+    modes: expandModes(l.modes),
+    byStrategy: Object.fromEntries(Object.entries(l.byStrategy).map(([s, m]) => [s, expandModes(m)])),
+  }));
+}
+
 /** Every league's figures since `sinceIso` (null = all time), busiest first. `rows`: every settled pick, already read (see settledSince). */
 export function computeLeagueReturns(db: EngineDb, sinceIso: string | null = null, rows?: ResultRow[]): LeagueReturn[] {
   const { price } = pricingInputs(db);

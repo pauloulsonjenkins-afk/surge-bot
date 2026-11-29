@@ -131,7 +131,7 @@ import { FEATURES, type Feature } from "./segments";
 import { displayName } from "../inplayguru/strategy-names";
 import { leagueFormReport } from "./league-form";
 import { getStoredLeagueForm, leagueLevel } from "../inplayguru/league-form";
-import { getLeagueBlocks, setLeagueBlock } from "./league-returns";
+import { expandLeagueReturns, getLeagueBlocks, setLeagueBlock, type CompactLeagueReturn } from "./league-returns";
 import { notPlacedReport, todayAdvice, todayLiveParts, withLiveParts } from "./today";
 import { pickDetail } from "./pick-detail";
 import { historyStatus, leagueProfiles, loadHistory, SEASONS, testAwayLay } from "../history/football-data";
@@ -843,13 +843,20 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
     // Leagues → Profit: money by league and by strategy within each, plus which strategies are stopped where.
     if (req.method === "GET" && path === "/internal/leagues/returns") {
       if (!requireAdmin(req, res)) return;
-      const sinceParam = new URL(rawUrl, "http://internal").searchParams.get("since");
+      const params = new URL(rawUrl, "http://internal").searchParams;
+      const sinceParam = params.get("since");
       const sinceMs = sinceParam ? Date.parse(sinceParam) : NaN;
       const since = Number.isFinite(sinceMs) ? new Date(sinceMs).toISOString() : null;
       // Worked out on the report worker and reused like the other reports: on this thread it held up alerts and bets for
       // 3.8 s on every view (stall tracking, 29 Nov 2026). Which strategies are stopped where is read fresh.
       const body = await cachedReportVia(db, `league-returns:${since}`, "league-returns", [since]);
-      send(res, 200, { ...body, blocks: getLeagueBlocks(db) });
+      // The site asks for the compact form (compact=1) and writes it back out itself. A site from before 29 Nov 2026
+      // doesn't (for a minute or two during a deploy): it gets the figures in full, as before.
+      if (params.get("compact") === "1") send(res, 200, { ...body, blocks: getLeagueBlocks(db) });
+      else {
+        const { format: _format, leagues, ...rest } = body;
+        send(res, 200, { ...rest, leagues: expandLeagueReturns(leagues as CompactLeagueReturn[]), blocks: getLeagueBlocks(db) });
+      }
       return;
     }
 

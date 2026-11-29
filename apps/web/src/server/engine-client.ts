@@ -2,6 +2,7 @@
  * The website's calls to the engine's /internal routes, and the shapes they return. Server-only: ENGINE_BASE_URL and
  * ADMIN_INTERNAL_KEY never reach the browser.
  */
+import { expandLeagueReturns, type CompactLeagueReturnsReport } from "@/lib/league-returns-compact";
 
 type EngineInit = { method?: "GET" | "POST" | "PUT"; body?: unknown; timeoutMs?: number };
 
@@ -1681,8 +1682,12 @@ export interface LeagueReturnsReport {
   blocks: Record<string, Record<string, { league: string; at: string }>>;
 }
 
-export function fetchLeagueReturns(since: string | null): Promise<LeagueReturnsReport> {
-  return engineCall<LeagueReturnsReport>(`/internal/leagues/returns${since ? `?since=${encodeURIComponent(since)}` : ""}`, "league profit", { timeoutMs: 20000 });
+/** Asks for the compact form (about a third of the size) and writes it back out: lib/league-returns-compact.ts. */
+export async function fetchLeagueReturns(since: string | null): Promise<LeagueReturnsReport> {
+  const q = new URLSearchParams({ compact: "1" });
+  if (since) q.set("since", since);
+  const body = await engineCall<LeagueReturnsReport | CompactLeagueReturnsReport>(`/internal/leagues/returns?${q}`, "league profit", { timeoutMs: 20000 });
+  return expandLeagueReturns(body);
 }
 
 /** Stops (or restarts) a strategy in one league. */
