@@ -18,6 +18,7 @@ import { pricingInputs } from "./winloss";
 import { FEATURES, finderFeatures, ruleLabel, ruleTest, type Feature } from "./segments";
 import { layGroups, watchLayGroup } from "../inplayguru/lay-groups";
 import { log } from "./log";
+import { reportWorkerReady, workerReport } from "./report-client";
 
 // v2: ideas from before LAY groups were left out are dropped, not shown for up to 6 hours.
 const FOUND_KEY = "lay_ideas_v2";
@@ -124,9 +125,10 @@ const TOLD_KEY = "lay_ideas_told";
 /**
  * Hourly (owner, 29 Nov 2026: "auto watch strategies, not ask me to watch them"): every lay idea not already laid is laid
  * at once, in Sim at a £2 liability, as watching one by hand did. Each is remembered once laid, so one stopped by hand
- * (LAY page) isn't laid again. Real money stays the owner's switch. Returns the headers laid.
+ * (LAY page) isn't laid again. Real money stays the owner's switch. `ideas`: found on the report worker
+ * (autoWatchLayIdeasOffThread); without them, the saved ones (worked out here when 6+ hours old). Returns the headers laid.
  */
-export function autoWatchLayIdeas(db: EngineDb, now = new Date()): string[] {
+export function autoWatchLayIdeas(db: EngineDb, now = new Date(), ideas?: LayIdea[]): string[] {
   const groups = layGroups(db);
   const laid = new Set(groups.filter((g) => g.lays).map((g) => `${g.lays}#${[...(g.rule ?? [])].sort().join("+")}`));
   const whole = new Set(groups.filter((g) => g.whole && g.lays).map((g) => g.lays!));
@@ -138,7 +140,7 @@ export function autoWatchLayIdeas(db: EngineDb, now = new Date()): string[] {
   }
   const added: string[] = [];
   const newlyTold: string[] = [];
-  for (const i of layIdeas(db, now).list) {
+  for (const i of ideas ?? layIdeas(db, now).list) {
     const id = `${i.strategyKey}#${[...i.rule].sort().join("+")}`;
     if (told.includes(id) || whole.has(i.strategyKey) || laid.has(id)) continue;
     newlyTold.push(id);
@@ -150,7 +152,24 @@ export function autoWatchLayIdeas(db: EngineDb, now = new Date()): string[] {
     }
   }
   if (newlyTold.length > 0) db.setSetting(TOLD_KEY, JSON.stringify([...told, ...newlyTold].slice(-2000)));
-  // The ideas just laid drop off the list.
-  if (added.length > 0) layIdeas(db, now, true);
+  // Not worked out again here: the LAY page leaves out ideas already laid (http.ts layReport). Doing it here read every
+  // settled pick a second time on the engine's thread (7.8 s with the first search, 29 Nov 2026).
   return added;
+}
+
+/**
+ * The hourly lay ideas, found on the report worker (finding them reads every settled pick: 2.5 s and more on the
+ * engine's thread) and laid here; the page's list is kept fresh by it. Without the worker, as autoWatchLayIdeas does it.
+ * Never throws.
+ */
+export async function autoWatchLayIdeasOffThread(db: EngineDb, now = new Date()): Promise<string[]> {
+  try {
+    if (!reportWorkerReady()) return autoWatchLayIdeas(db, now);
+    const { list } = (await workerReport("lay-find", [], db.resultsVersion())) as unknown as { list: LayIdea[] };
+    db.setSetting(FOUND_KEY, JSON.stringify({ at: now.toISOString(), list }));
+    return autoWatchLayIdeas(db, now, list);
+  } catch (err) {
+    log.warn(`Lay ideas failed (they run again within the hour): ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
 }

@@ -109,18 +109,23 @@ function saveCustom(db: EngineDb, list: CustomSegment[]): void {
 const ruleId = (rule: RuleItem[]) => [...rule].sort().join("+").toLowerCase();
 
 /** Starts watching a suggested slice from now. `auto` marks one the finder added itself (watched quietly). */
-export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[], now = new Date(), auto = false, quietLog = false): CustomSegment {
+export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[], now = new Date(), auto = false): CustomSegment {
+  const c = newSegment(strategyKey, rule, now, auto, []);
+  saveCustom(db, [...loadCustomSegments(db), c]);
+  log.info(`Golden: now watching ${ruleLabel(rule)} for ${displayName(db, c.strategyKey)}${auto ? " (found by the finder, watched quietly)" : ""}.`);
+  return c;
+}
+
+/** A slice to watch, checked (a rule the finder makes, not watched already, nor in `adding`); not saved yet. */
+function newSegment(strategyKey: string, rule: RuleItem[], now: Date, auto: boolean, adding: CustomSegment[]): CustomSegment {
   // The finder makes one or two parts; a slice set up by hand may add a third (e.g. leaving out some countries). One place at most.
   if (!Array.isArray(rule) || rule.length === 0 || rule.length > 3 || !rule.every(isRuleItem) || rule.filter((r) => isPlaceRule(r)).length > 1)
     throw new Error("That isn't a rule the finder makes.");
   const key = strategyKey.toLowerCase();
   const id = `f-${ruleId(rule)}`;
-  const list = loadCustomSegments(db);
-  if (segmentsOf(key).some((s) => s.id === id || (s.rule && ruleId(s.rule) === ruleId(rule)))) throw new Error("That one is already being watched.");
-  const c: CustomSegment = { strategyKey: key, id, rule, since: now.toISOString(), ...(auto ? { auto: true } : {}) };
-  saveCustom(db, [...list, c]);
-  if (!quietLog) log.info(`Golden: now watching ${ruleLabel(rule)} for ${displayName(db, key)}${auto ? " (found by the finder, watched quietly)" : ""}.`);
-  return c;
+  const same = (s: { id: string; rule?: RuleItem[] }) => s.id === id || (!!s.rule && ruleId(s.rule) === ruleId(rule));
+  if (segmentsOf(key).some(same) || adding.some((c) => c.strategyKey === key && same(c))) throw new Error("That one is already being watched.");
+  return { strategyKey: key, id, rule, since: now.toISOString(), ...(auto ? { auto: true } : {}) };
 }
 
 /** Stops watching a slice added from the finder (built-in ones stay). Its own betting setting is removed with it. */
@@ -462,13 +467,15 @@ export function autoWatchGoldenFinds(db: EngineDb, now = new Date(), finds?: Gol
   if (fresh.length === 0) return [];
   db.setSetting(TOLD_KEY, JSON.stringify([...told, ...fresh.map(id)].slice(-5000)));
   const added: CustomSegment[] = [];
+  // Saved once for the lot: one save per slice read and wrote the whole list each time, on the engine's thread.
   for (const g of fresh) {
     try {
-      added.push(watchSegment(db, g.strategyKey, g.rule, now, true, true));
+      added.push(newSegment(g.strategyKey, g.rule, now, true, added));
     } catch (err) {
       log.warn(`Golden finder: couldn't watch ${g.label} for ${g.strategy}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  if (added.length > 0) saveCustom(db, [...loadCustomSegments(db), ...added]);
   if (added.length > 0) log.info(`Golden finder: now watching ${added.length} more slice(s) quietly, in Sim, counted from today.`);
   return added;
 }

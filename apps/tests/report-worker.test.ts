@@ -122,6 +122,14 @@ test("Leagues > Profit is the same from the worker as from the engine's thread",
   }
 });
 
+test("the hourly finders' searches are the same on the worker as on the engine's thread", async () => {
+  const lay = await workerReport("lay-find", [], db.resultsVersion());
+  assert.deepEqual(steady(lay), steady(runReport(db, "lay-find", [])));
+  const golden = await workerReport("golden-find", [], db.resultsVersion());
+  assert.deepEqual(steady(golden), steady(runReport(db, "golden-find", [])));
+  assert.ok(Array.isArray(golden.strict) && Array.isArray(golden.wide));
+});
+
 test("a report that fails on the worker is not worked out on the engine's thread: the last copy is shown, or the page is asked to try again", async () => {
   clearReportCache(db);
   // Nothing kept: an error that says to try again, not the report's own error from being run here.

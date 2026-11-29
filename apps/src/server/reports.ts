@@ -11,6 +11,7 @@ import { parsePickMode } from "../storage/engine-db";
 import { reportTimings } from "./report-timings";
 import { todaySnapshot } from "./today";
 import { goldenFinds, goldenReport } from "./golden";
+import { findLayIdeas } from "./lay-finder";
 import { computeWinLoss } from "./winloss";
 import { computeStrategyWeeks } from "./strategy-weeks";
 import { buildStrategiesReport } from "./http";
@@ -55,6 +56,8 @@ export const REPORTS = {
   // engine's thread.
   // The Golden finder's hourly search, strict and wide (golden.ts goldenFinds): the engine watches what it finds.
   "golden-find": (db: EngineDb): Record<string, unknown> => goldenFinds(db) as unknown as Record<string, unknown>,
+  // The lay finder's search (lay-finder.ts findLayIdeas): the engine lays what it finds.
+  "lay-find": (db: EngineDb): Record<string, unknown> => ({ list: findLayIdeas(db) }),
   sending: (db: EngineDb, exchangeConfigured: boolean, direct: boolean): Record<string, unknown> => sendingReport(db, exchangeConfigured, direct),
   // The league form and its backtest, for the hourly refresh (league-form.ts refreshLeagueFormOffThread): worked out
   // here, stored by the engine's thread. Not a page's report, so it isn't cached.

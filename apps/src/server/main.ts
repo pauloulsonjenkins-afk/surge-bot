@@ -42,7 +42,7 @@ import { settleHorseTips } from "./horse-bsp";
 import { fillClashChoices } from "./clash-choices";
 import { maybeAutoAdjust } from "./auto-adjust";
 import { autoWatchGoldenFindsOffThread, loadCustomSegments, monitorGoldenBets } from "./golden";
-import { autoWatchLayIdeas } from "./lay-finder";
+import { autoWatchLayIdeasOffThread } from "./lay-finder";
 import { notifyBetResults } from "./bet-result-notify";
 import { maybeSendDripReport } from "./drip-shadow-report";
 import { monitorLayBadges } from "./lay-badges";
@@ -209,13 +209,10 @@ async function main(): Promise<void> {
   // worked out again for the league filters and alerts (league-form.ts).
   // Watching is done without asking (owner, 29 Nov 2026: "auto watch strategies, not ask me to watch them"): Golden's
   // finds, strict and wide (searched on the report worker), and the lay ideas, all in Sim.
+  // Both searched on the report worker, one after the other: neither holds the engine's thread (the lay ideas did, for
+  // 7.8 s, the first time they ran here: 29 Nov 2026).
   const findAndWatch = () => {
-    void autoWatchGoldenFindsOffThread(db);
-    try {
-      timed("lay ideas", () => autoWatchLayIdeas(db));
-    } catch (err) {
-      log.warn(`Lay ideas failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    void autoWatchGoldenFindsOffThread(db).then(() => autoWatchLayIdeasOffThread(db));
   };
   const analysisCheck = setInterval(() => {
     findAndWatch();
