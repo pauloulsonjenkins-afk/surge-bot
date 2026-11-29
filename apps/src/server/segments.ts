@@ -35,6 +35,8 @@ export interface AlertFacts {
   youth?: boolean | null;
   /** The UK hour (0-23) the alert fired. */
   ukHour?: number | null;
+  /** The league, as leagueIdentity keys it (storage/engine-db.ts), for slices of one league (null when unknown). */
+  leagueKey?: string | null;
 }
 
 const ukHourFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" });
@@ -76,7 +78,7 @@ export interface Segment {
   /** True when the alert is in the slice. */
   test: (f: AlertFacts) => boolean;
   /** For a slice made of FEATURES (all found by the finder, and the simple built-in ones): its rule, for matching. */
-  rule?: Feature[];
+  rule?: RuleItem[];
   /** Added from the Golden finder (can be stopped); built-in ones can't. */
   custom?: boolean;
   /** Added by the finder itself, watched quietly with no notification until it proves itself (golden.ts). */
@@ -169,6 +171,12 @@ export const FEATURES = {
   // profitable in 7 of 9 weeks; the real Betfair bets +17% over 189) and lost 8.0% before 16:00 (674, losing in 8 of 9 weeks),
   // in Europe and the Americas alike. Found by searching the whole record, so the finder tests it like any other feature.
   uk16to22: { group: "time", label: "16:00-22:59 UK", test: (f: AlertFacts) => f.ukHour != null && f.ukHour >= 16 && f.ukHour <= 22 },
+  // The rest of the UK day, tried only with a country or league (owner, 29 Nov 2026: "time within that league"): a
+  // league's matches cluster at its own hours, so a window is worth trying there, but across whole strategies these
+  // would only add more chances for luck to look like skill.
+  ukNight: { group: "time", label: "23:00-05:59 UK", placeOnly: true, test: (f: AlertFacts) => f.ukHour != null && (f.ukHour >= 23 || f.ukHour <= 5) },
+  ukMorning: { group: "time", label: "06:00-11:59 UK", placeOnly: true, test: (f: AlertFacts) => f.ukHour != null && f.ukHour >= 6 && f.ukHour <= 11 },
+  ukAfternoon: { group: "time", label: "12:00-15:59 UK", placeOnly: true, test: (f: AlertFacts) => f.ukHour != null && f.ukHour >= 12 && f.ukHour <= 15 },
   youthWomen: { group: "players", label: "youth, women's or reserves", test: (f: AlertFacts) => f.youth === true },
   seniorMen: { group: "players", label: "senior men's", test: (f: AlertFacts) => f.youth === false },
   // Added by hand only (the finder doesn't try it): next-goal picks there lost heavily in both halves of the record
@@ -186,12 +194,75 @@ export const FEATURES = {
 } as const;
 export type Feature = keyof typeof FEATURES;
 
-/** "Golden: 0-0, favourite's momentum 70+" from a rule. */
-export function ruleLabel(rule: Feature[]): string {
-  return `Golden: ${rule.map((r) => FEATURES[r].label).join(", ")}`;
+/** Features the finder tries across a whole strategy (not those added by hand, nor those kept for places). */
+export const finderFeatures = (): Feature[] => (Object.keys(FEATURES) as Feature[]).filter((f) => !("manual" in FEATURES[f]) && !("placeOnly" in FEATURES[f]));
+
+/**
+ * PLACES (owner, 29 Nov 2026: "identify opportunity by leagues AND time within that league"). A rule may hold one place:
+ *   "country:<country>"            the league's country, as the alert's flag gives it (AlertFacts.country);
+ *   "league:<country>|<league>"    one league, as named on the Leagues page; matched on leagueIdentity's key.
+ * The finder builds these only for places where a strategy has enough picks (golden.ts findGolden).
+ */
+export type PlaceRule = `country:${string}` | `league:${string}`;
+/** One part of a slice's rule: a feature, or a place. */
+export type RuleItem = Feature | PlaceRule;
+
+export const isPlaceRule = (r: string): r is PlaceRule => /^(country|league):./.test(r);
+export const isRuleItem = (r: unknown): r is RuleItem => typeof r === "string" && r.length <= 160 && (r in FEATURES || isPlaceRule(r));
+
+/** The rule part for a country. */
+export const countryRule = (country: string): PlaceRule => `country:${country.trim()}`;
+/** The rule part for a league, from leagueIdentity's names. */
+export const leagueRule = (country: string | null, league: string): PlaceRule => `league:${(country ?? "").trim()}|${league.trim()}`;
+
+/** A league rule's country and league names. */
+function leagueNames(r: PlaceRule): { country: string | null; league: string } {
+  const body = r.slice("league:".length);
+  const bar = body.indexOf("|");
+  return bar < 0 ? { country: null, league: body } : { country: body.slice(0, bar) || null, league: body.slice(bar + 1) };
 }
-export function ruleTest(rule: Feature[]): (f: AlertFacts) => boolean {
-  return (f) => rule.every((r) => FEATURES[r].test(f));
+
+const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+
+/** How a place reads in a slice's name: "in Japan", "in J-League (Japan)". */
+function placeLabel(r: PlaceRule): string {
+  if (r.startsWith("country:")) return `in ${r.slice("country:".length)}`;
+  const { country, league } = leagueNames(r);
+  return country ? `in ${league} (${country})` : `in ${league}`;
+}
+
+/** "Golden: 0-0, favourite's momentum 70+" from a rule. */
+export function ruleLabel(rule: RuleItem[]): string {
+  return `Golden: ${rule.map((r) => (isPlaceRule(r) ? placeLabel(r) : FEATURES[r].label)).join(", ")}`;
+}
+
+/**
+ * One part of a league's key (storage/engine-db.ts leagueIdentity, which uses this): accents and anything but letters
+ * and digits dropped, lower case. Here so a league rule is keyed exactly as the facts' leagueKey is.
+ */
+export function leagueKeyPart(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function itemTest(r: RuleItem): (f: AlertFacts) => boolean {
+  if (r.startsWith("country:")) {
+    const c = norm(r.slice("country:".length));
+    return (f) => norm(f.country) === c;
+  }
+  if (r.startsWith("league:")) {
+    const { country, league } = leagueNames(r as PlaceRule);
+    const key = `${leagueKeyPart(country ?? "")}|${leagueKeyPart(league)}`;
+    return (f) => f.leagueKey != null && f.leagueKey === key;
+  }
+  return FEATURES[r as Feature].test;
+}
+export function ruleTest(rule: RuleItem[]): (f: AlertFacts) => boolean {
+  const tests = rule.map(itemTest);
+  return (f) => tests.every((t) => t(f));
 }
 
 /** Built-in slices, keyed by lower-case strategy name. */
@@ -214,7 +285,7 @@ export const SEGMENTS: Record<string, Segment[]> = {
 export interface CustomSegment {
   strategyKey: string;
   id: string;
-  rule: Feature[];
+  rule: RuleItem[];
   since: string;
   /** Added by the finder itself (golden.ts), not by the admin tapping "Watch it". */
   auto?: boolean;
@@ -224,7 +295,7 @@ let custom: CustomSegment[] = [];
 
 /** Replaces the watched custom slices (loaded at start-up and after each change, golden.ts). */
 export function setCustomSegments(list: CustomSegment[]): void {
-  custom = list.filter((c) => Array.isArray(c.rule) && c.rule.length > 0 && c.rule.every((r) => r in FEATURES));
+  custom = list.filter((c) => Array.isArray(c.rule) && c.rule.length > 0 && c.rule.every(isRuleItem));
 }
 
 /** Every slice watched for a strategy: built-in first, then the ones added from the finder. */

@@ -127,7 +127,7 @@ import { similarAlertsFor } from "./similar-alerts";
 import { computeByMethod } from "./by-method";
 import { computeDripReport } from "./drip-shadow-report";
 import { archiveRows, getArchived, setArchived } from "./archive";
-import { FEATURES, type Feature } from "./segments";
+import { FEATURES, type Feature, type RuleItem } from "./segments";
 import { displayName } from "../inplayguru/strategy-names";
 import { leagueFormReport } from "./league-form";
 import { getStoredLeagueForm, leagueLevel } from "../inplayguru/league-form";
@@ -815,7 +815,7 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
             if (!slice && quiet === undefined && allSlices === undefined && hotToday === undefined && leagues === undefined && holdingOnly === undefined) throw new Error("What should change?");
             setGoldenNotify(db, { slice, quiet, allSlices, hotToday, leagues, holdingOnly });
           } else if (typeof body.strategyKey !== "string") throw new Error("Which strategy?");
-          else if (path === "/internal/golden/watch") watchSegment(db, body.strategyKey, body.rule as Feature[]);
+          else if (path === "/internal/golden/watch") watchSegment(db, body.strategyKey, body.rule as RuleItem[]);
           else if (path === "/internal/golden/unwatch") unwatchSegment(db, body.strategyKey, String(body.id ?? ""));
           else throw new Error("Not found");
         } catch (err) {

@@ -26,7 +26,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { leagueCountryFromText, type ParsedAlert } from "../inplayguru/parse-alert";
-import { extraFacts } from "../server/segments";
+import { extraFacts, leagueKeyPart } from "../server/segments";
 import type { ScheduleFixture } from "../fixtures/api-football";
 import type { SimRecord } from "../server/pricing";
 import type { HorseBet, HorseDay, HorseSuggestion } from "../server/horses";
@@ -305,14 +305,6 @@ export interface AdminLeagueRow {
   noSend: boolean;
   keep: boolean;
   ipgDone: boolean;
-}
-
-function leagueKeyPart(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
 }
 
 /** Who a pick's league is: the same league gets the same key however many alerts it has. */
@@ -2432,7 +2424,7 @@ export class EngineDb {
     byHand: boolean;
     simShadow: SimRecord | null;
     /** The alert's score, stats and prices when it fired, for the slices watched on a strategy's card (server/segments.ts). */
-    facts: { goalsHome: number | null; goalsAway: number | null; stats: Record<string, [number, number]>; preMatch1x2: [number, number, number] | null; live1x2: [number, number, number] | null; minute: number | null; country: string | null; price?: number | null; sinceGoal?: number | null; youth?: boolean | null; ukHour?: number | null } | null;
+    facts: { goalsHome: number | null; goalsAway: number | null; stats: Record<string, [number, number]>; preMatch1x2: [number, number, number] | null; live1x2: [number, number, number] | null; minute: number | null; country: string | null; price?: number | null; sinceGoal?: number | null; youth?: boolean | null; ukHour?: number | null; leagueKey?: string | null } | null;
   }> {
     const rows = this.db
       .prepare(
@@ -2479,7 +2471,7 @@ export class EngineDb {
       let favouriteOdds: number | null = null;
       let layOdds: number | null = null;
       let edgeBet: { market: string; pick: string } | null = null;
-      let facts: { goalsHome: number | null; goalsAway: number | null; stats: Record<string, [number, number]>; preMatch1x2: [number, number, number] | null; live1x2: [number, number, number] | null; minute: number | null; country: string | null; price?: number | null; sinceGoal?: number | null; youth?: boolean | null; ukHour?: number | null } | null = null;
+      let facts: { goalsHome: number | null; goalsAway: number | null; stats: Record<string, [number, number]>; preMatch1x2: [number, number, number] | null; live1x2: [number, number, number] | null; minute: number | null; country: string | null; price?: number | null; sinceGoal?: number | null; youth?: boolean | null; ukHour?: number | null; leagueKey?: string | null } | null = null;
       try {
         const p = JSON.parse(r.parsed_json) as Partial<ParsedAlert> & { edge?: { bet?: { market?: unknown; pick?: unknown } } };
         facts = {
@@ -2490,6 +2482,8 @@ export class EngineDb {
           live1x2: p.odds?.live1x2 ?? null,
           minute: typeof p.minute === "number" ? p.minute : null,
           country: r.country ?? null,
+          // For slices of one league (segments.ts PLACES).
+          leagueKey: r.competition ? leagueIdentity(r.competition, r.country ?? null).key : null,
           // The alert's own posting time when known: a catch-up sync can store an alert well after it was sent.
           ...extraFacts({ ...p, competition: r.competition, alertAt: r.message_at ?? r.first_seen_at }),
         };

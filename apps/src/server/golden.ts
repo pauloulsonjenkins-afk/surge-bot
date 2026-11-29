@@ -17,6 +17,14 @@
  * 5+ points in BOTH halves of the record (older and newer), and still hold ROBUST.minRoi once the country that made the
  * most profit is taken away (leagueRobustness). With ~200 slices tried per strategy, some will look good by luck, which
  * is why a suggestion is only ever watched (from the day it's added, quietly), never bet by the finder itself.
+ *
+ * PLACES (owner, 29 Nov 2026: "identify opportunity by leagues AND time within that league"): each country and league
+ * where a strategy has MIN_IN+ priced picks is tried as a slice on its own and with each match-minute band and UK time
+ * window (segments.ts PLACES). The same tests apply, but the "not one country's doing" check can't: a country slice must
+ * instead still pay once its most profitable LEAGUE is taken away, and a one-league slice, which can't be split further,
+ * must have its whole likely range above break-even. Each strategy's best place slice gets a slot of its own, so they
+ * aren't crowded out. (On 29 Nov 2026 no strategy yet had 40 priced picks in any one league, so league slices start
+ * appearing as picks build up; 32 strategy-and-country pairs had.)
  * Worked out at most every 6 hours, and checked around the clock (main.ts).
  */
 import { withChangeSource } from "../inplayguru/change-log";
@@ -24,8 +32,8 @@ import type { EngineDb } from "../storage/engine-db";
 import { getSendingSettings, saveSendingSettings, strategyLabel } from "../inplayguru/bet-feed";
 import { displayName } from "../inplayguru/strategy-names";
 import { computeStrategyReturns, pricingInputs } from "./winloss";
-import { isLivePlacement } from "../storage/engine-db";
-import { FEATURES, ruleLabel, ruleTest, SEGMENTS, segmentsOf, setCustomSegments, type CustomSegment, type Feature } from "./segments";
+import { isLivePlacement, leagueIdentity } from "../storage/engine-db";
+import { countryRule, FEATURES, finderFeatures, isPlaceRule, isRuleItem, leagueRule, ruleLabel, ruleTest, SEGMENTS, segmentsOf, setCustomSegments, type CustomSegment, type Feature, type PlaceRule, type RuleItem } from "./segments";
 import type { StrategyReturn } from "./winloss";
 import { sendPush } from "./push";
 import { log } from "./log";
@@ -97,12 +105,13 @@ function saveCustom(db: EngineDb, list: CustomSegment[]): void {
   setCustomSegments(list);
 }
 
-const ruleId = (rule: Feature[]) => [...rule].sort().join("+").toLowerCase();
+const ruleId = (rule: RuleItem[]) => [...rule].sort().join("+").toLowerCase();
 
 /** Starts watching a suggested slice from now. `auto` marks one the finder added itself (watched quietly). */
-export function watchSegment(db: EngineDb, strategyKey: string, rule: Feature[], now = new Date(), auto = false): CustomSegment {
-  // The finder makes one or two parts; a slice set up by hand may add a third (e.g. leaving out some countries).
-  if (!Array.isArray(rule) || rule.length === 0 || rule.length > 3 || !rule.every((r) => r in FEATURES)) throw new Error("That isn't a rule the finder makes.");
+export function watchSegment(db: EngineDb, strategyKey: string, rule: RuleItem[], now = new Date(), auto = false): CustomSegment {
+  // The finder makes one or two parts; a slice set up by hand may add a third (e.g. leaving out some countries). One place at most.
+  if (!Array.isArray(rule) || rule.length === 0 || rule.length > 3 || !rule.every(isRuleItem) || rule.filter((r) => isPlaceRule(r)).length > 1)
+    throw new Error("That isn't a rule the finder makes.");
   const key = strategyKey.toLowerCase();
   const id = `f-${ruleId(rule)}`;
   const list = loadCustomSegments(db);
@@ -128,6 +137,8 @@ interface Row {
   stake: number;
   profit: number;
   facts: NonNullable<ReturnType<EngineDb["listResultsForWinLoss"]>[number]["facts"]>;
+  /** The pick's league as a rule part, and its name for showing (null when the alert gave none). */
+  league?: { rule: PlaceRule; name: string } | null;
 }
 
 function stats(rows: Row[]): { n: number; hits: number; roi: number | null; low: number | null } {
@@ -153,13 +164,15 @@ export function shrunkRoi(sliceRoi: number, slicePicks: number, parentRoi: numbe
   return Math.round((w * sliceRoi + (1 - w) * parentRoi) * 1000) / 1000;
 }
 
-/** The countries in a slice's picks: how much of its profit one country supplies, and what is left without it. */
+/** The countries (or, for a country slice, the leagues) in a slice's picks: how much of its profit one supplies, and what is left without it. */
 export interface LeagueRobustness {
-  /** The country that made the most profit, its picks and return; null when no pick has a profit. */
+  /** The country (or league) that made the most profit, its picks and return; null when no pick has a profit. */
   top: { country: string; n: number; roi: number } | null;
-  /** Everything outside that country: picks and return per £1 (null with none). */
+  /** Everything outside it: picks and return per £1 (null with none). */
   without: { n: number; roi: number | null };
   ok: boolean;
+  /** What was taken away: a country (the default, and every slice saved before 29 Nov 2026), or a league. */
+  by?: "country" | "league";
 }
 
 /** A slice must keep this many picks, at this return or better, once its best country is taken away. */
@@ -172,9 +185,18 @@ export const ROBUST = { minOutside: 20, minRoi: 0.02 };
  * or unknown) are one group of their own. Pure.
  */
 export function leagueRobustness(rows: Array<{ stake: number; profit: number; facts: { country?: string | null } }>): LeagueRobustness {
+  return placeRobustness(rows, (r) => r.facts.country?.trim() || "(unknown)", "country");
+}
+
+/** The same check, one level down, for a slice of one country: take away its most profitable league. Pure. */
+export function leagueOutRobustness(rows: Array<{ stake: number; profit: number; league?: { name: string } | null }>): LeagueRobustness {
+  return placeRobustness(rows, (r) => r.league?.name ?? "(unknown)", "league");
+}
+
+function placeRobustness<R extends { stake: number; profit: number }>(rows: R[], placeOf: (r: R) => string, kind: "country" | "league"): LeagueRobustness {
   const by = new Map<string, { stake: number; profit: number; n: number }>();
   for (const r of rows) {
-    const c = r.facts.country?.trim() || "(unknown)";
+    const c = placeOf(r);
     const t = by.get(c) ?? { stake: 0, profit: 0, n: 0 };
     t.stake += r.stake;
     t.profit += r.profit;
@@ -189,6 +211,7 @@ export function leagueRobustness(rows: Array<{ stake: number; profit: number; fa
     top: top ? { country: top[0], n: top[1].n, roi: top[1].stake > 0 ? top[1].profit / top[1].stake : 0 } : null,
     without: { n: outside.n, roi: withoutRoi },
     ok: outside.n >= ROBUST.minOutside && withoutRoi !== null && withoutRoi >= ROBUST.minRoi,
+    ...(kind === "league" ? { by: kind } : {}),
   };
 }
 
@@ -199,7 +222,7 @@ export interface GoldenSuggestion {
   shrunk?: number;
   strategyKey: string;
   strategy: string;
-  rule: Feature[];
+  rule: RuleItem[];
   label: string;
   /** The slice and the rest of the strategy, all time and in each half of the record. */
   slice: { n: number; hits: number; roi: number; low: number };
@@ -218,12 +241,16 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
     const { priced } = price(r);
     if (priced.kind !== "priced" || priced.stake <= 0) continue;
     const key = strategyLabel(r.strategy).toLowerCase();
-    (by.get(key) ?? by.set(key, []).get(key)!).push({ at: r.firstSeenAt, hit: r.result === "hit", stake: priced.stake, profit: priced.profit, facts: r.facts });
+    const id = r.competition ? leagueIdentity(r.competition, r.country ?? null) : null;
+    const league = id ? { rule: leagueRule(id.country, id.league), name: id.country ? `${id.league} (${id.country})` : id.league } : null;
+    (by.get(key) ?? by.set(key, []).get(key)!).push({ at: r.firstSeenAt, hit: r.result === "hit", stake: priced.stake, profit: priced.profit, facts: r.facts, league });
   }
-  const feats = (Object.keys(FEATURES) as Feature[]).filter((f) => !("manual" in FEATURES[f]));
-  const rules: Feature[][] = feats.map((f) => [f]);
+  const feats = finderFeatures();
+  const rules: RuleItem[][] = feats.map((f) => [f]);
   for (let i = 0; i < feats.length; i++)
     for (let j = i + 1; j < feats.length; j++) if (FEATURES[feats[i]!].group !== FEATURES[feats[j]!].group) rules.push([feats[i]!, feats[j]!]);
+  // What a place is paired with: when in the match, and when in the UK day (the place-only windows included).
+  const times = (Object.keys(FEATURES) as Feature[]).filter((f) => !("manual" in FEATURES[f]) && (FEATURES[f].group === "minute" || FEATURES[f].group === "time"));
 
   const out: GoldenSuggestion[] = [];
   for (const [key, all] of by) {
@@ -233,7 +260,8 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
     const watched = new Set(segmentsOf(key).filter((s) => s.rule).map((s) => ruleId(s.rule!)));
     const parent = stats(all);
     const found: GoldenSuggestion[] = [];
-    for (const rule of rules) {
+    const foundPlaces: GoldenSuggestion[] = [];
+    for (const rule of [...rules, ...placeRulesOf(all, times)]) {
       if (watched.has(ruleId(rule))) continue;
       const test = ruleTest(rule);
       const inn = all.filter((r) => test(r.facts));
@@ -247,10 +275,13 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
       const shrunk = shrunkRoi(s.roi, s.n, parent.roi ?? 0);
       const halves = [(r: Row) => r.at < mid, (r: Row) => r.at >= mid].map((h) => ({ slice: stats(inn.filter(h)), rest: stats(rest.filter(h)) }));
       if (!halves.every((h) => h.slice.roi !== null && h.rest.roi !== null && h.slice.n >= 10 && h.slice.roi > 0 && h.slice.roi - h.rest.roi >= 0.05)) continue;
-      // Across leagues: not one country's doing (leagueRobustness).
-      const leagues = leagueRobustness(inn);
-      if (!leagues.ok) continue;
-      found.push({
+      // Not one place's doing: across countries (leagueRobustness); a country slice across its leagues; a one-league
+      // slice, which can't be split further, only with its whole likely range above break-even.
+      const place = rule.find((r) => isPlaceRule(r));
+      if (place?.startsWith("league:") && !(s.low !== null && s.low > 0)) continue;
+      const leagues = !place ? leagueRobustness(inn) : place.startsWith("country:") ? leagueOutRobustness(inn) : undefined;
+      if (leagues && !leagues.ok) continue;
+      (place ? foundPlaces : found).push({
         leagues,
         shrunk,
         strategyKey: key,
@@ -262,11 +293,28 @@ export function findGolden(db: EngineDb): GoldenSuggestion[] {
         halves: halves.map((h) => ({ slice: h.slice.roi!, rest: h.rest.roi! })),
       });
     }
-    // Best two per strategy, ranked by the return shrunk towards the strategy's (then the lower end of the likely range).
+    // Best two per strategy, ranked by the return shrunk towards the strategy's (then the lower end of the likely range),
+    // and its best place slice.
     found.sort(byShrunk);
-    out.push(...found.slice(0, 2));
+    foundPlaces.sort(byShrunk);
+    out.push(...found.slice(0, 2), ...foundPlaces.slice(0, 1));
   }
-  return out.sort(byShrunk).slice(0, 10);
+  return out.sort(byShrunk).slice(0, 12);
+}
+
+/**
+ * The place slices to try for one strategy's picks: each country and league with MIN_IN+ of them, alone and with each
+ * of `times`. Picks with no country (international or unknown) make no country slice.
+ */
+export function placeRulesOf(all: Array<{ facts: { country?: string | null }; league?: { rule: PlaceRule } | null }>, times: Feature[]): RuleItem[][] {
+  const count = new Map<PlaceRule, number>();
+  for (const r of all) {
+    const c = r.facts.country?.trim();
+    if (c) count.set(countryRule(c), (count.get(countryRule(c)) ?? 0) + 1);
+    if (r.league) count.set(r.league.rule, (count.get(r.league.rule) ?? 0) + 1);
+  }
+  const places = [...count].filter(([, n]) => n >= MIN_IN).map(([p]) => p);
+  return places.flatMap((p): RuleItem[][] => [[p], ...times.map((t): RuleItem[] => [p, t])]);
 }
 
 /** The finder's suggestions, worked out again when 6+ hours old. */

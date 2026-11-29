@@ -39,7 +39,7 @@
  * afterwards therefore can't make the betting software see a "new" tip for a
  * pick it already has, which could otherwise place a second bet.
  */
-import type { EngineDb, LivePick } from "../storage/engine-db";
+import { leagueIdentity, type EngineDb, type LivePick } from "../storage/engine-db";
 import { isLayGroupMarket, isLayMarket, kickoffMinutes, leagueCountryFromText } from "./parse-alert";
 import { accountToday, computeStopLoss } from "./stop-loss";
 import { alertOddsOf } from "../server/pricing";
@@ -322,6 +322,7 @@ export function getSendingSettings(db: EngineDb): SendingSettings {
 
 /** The alert's facts a watched slice tests (server/segments.ts). */
 export function pickFacts(p: LivePick): AlertFacts {
+  const country = leagueCountryFromText(p.rawText);
   return {
     goalsHome: p.goalsHome,
     goalsAway: p.goalsAway,
@@ -329,7 +330,9 @@ export function pickFacts(p: LivePick): AlertFacts {
     preMatch1x2: p.detail?.odds?.preMatch1x2 ?? null,
     live1x2: p.detail?.odds?.live1x2 ?? null,
     minute: p.minute,
-    country: leagueCountryFromText(p.rawText),
+    country,
+    // As the stored results key it (engine-db.ts listResultsForWinLoss), so a slice of one league matches both.
+    leagueKey: p.competition ? leagueIdentity(p.competition, country).key : null,
     ...extraFacts({ ...(p.detail ?? {}), minute: p.minute, competition: p.competition, home: p.home, away: p.away, alertAt: p.messageAt ?? p.firstSeenAt }),
   };
 }

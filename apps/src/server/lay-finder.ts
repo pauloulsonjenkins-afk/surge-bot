@@ -15,7 +15,7 @@ import type { EngineDb } from "../storage/engine-db";
 import { strategyLabel } from "../inplayguru/bet-feed";
 import { displayName } from "../inplayguru/strategy-names";
 import { pricingInputs } from "./winloss";
-import { FEATURES, ruleLabel, ruleTest, type Feature } from "./segments";
+import { FEATURES, finderFeatures, ruleLabel, ruleTest, type Feature } from "./segments";
 import { layGroups } from "../inplayguru/lay-groups";
 
 // v2: ideas from before LAY groups were left out are dropped, not shown for up to 6 hours.
@@ -66,7 +66,7 @@ export function findLayIdeas(db: EngineDb): LayIdea[] {
     const entry = by.get(key) ?? by.set(key, { source: r.market, rows: [] }).get(key)!;
     entry.rows.push({ at: r.firstSeenAt, hit, backR: priced.profit / priced.stake, layR: hit ? -1 : (1 - COMMISSION) / (lay - 1), facts: r.facts });
   }
-  const feats = (Object.keys(FEATURES) as Feature[]).filter((f) => !("manual" in FEATURES[f]));
+  const feats = finderFeatures();
   const rules: Feature[][] = [[], ...feats.map((f) => [f])];
   for (let i = 0; i < feats.length; i++)
     for (let j = i + 1; j < feats.length; j++) if (FEATURES[feats[i]!].group !== FEATURES[feats[j]!].group) rules.push([feats[i]!, feats[j]!]);
