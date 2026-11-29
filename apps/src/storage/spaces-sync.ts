@@ -616,7 +616,6 @@ export class BackupScheduler {
         if (this.sync.uploadFile) await this.sync.uploadFile(key, this.snapshotPath);
         else await this.sync.upload(key, await readFile(this.snapshotPath));
       };
-      const { size } = await stat(this.snapshotPath);
       await send(this.sync.liveKey);
 
       const today = new Date().toISOString().slice(0, 10);
@@ -627,6 +626,7 @@ export class BackupScheduler {
 
       this.status.lastSuccessAt = new Date().toISOString();
       this.status.lastError = null;
+      const { size } = await stat(this.snapshotPath);
       log.info(`Database backed up to ${this.sync.description} (${size} bytes).`);
     } finally {
       if (existsSync(this.snapshotPath)) rmSync(this.snapshotPath);

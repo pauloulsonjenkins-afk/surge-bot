@@ -15,6 +15,7 @@
  */
 import "../telegram/use-new-layer";
 import { parentPort, workerData } from "node:worker_threads";
+import { getHeapStatistics } from "node:v8";
 import { EngineDb } from "../storage/engine-db";
 import { loadCustomSegments } from "./golden";
 import { isReportName, runReport } from "./reports";
@@ -25,7 +26,8 @@ export interface ReportRequest {
   args: unknown[];
   resultsVersion: number;
 }
-export type ReportReply = { id: number; ok: true; body: Record<string, unknown>; ms: number } | { id: number; ok: false; error: string };
+/** heapMb: this thread's own memory in use after the report (29 Nov 2026: measuring what the worker costs). */
+export type ReportReply = { id: number; ok: true; body: Record<string, unknown>; ms: number; heapMb?: number } | { id: number; ok: false; error: string };
 
 if (parentPort) {
   const port = parentPort;
@@ -44,7 +46,7 @@ if (parentPort) {
       }
       loadCustomSegments(db);
       const body = runReport(db, req.name, req.args);
-      port.postMessage({ id: req.id, ok: true, body, ms: Date.now() - started } satisfies ReportReply);
+      port.postMessage({ id: req.id, ok: true, body, ms: Date.now() - started, heapMb: Math.round(getHeapStatistics().used_heap_size / 1048576) } satisfies ReportReply);
     } catch (err) {
       port.postMessage({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ReportReply);
     }

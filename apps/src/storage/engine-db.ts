@@ -2385,6 +2385,13 @@ export class EngineDb {
     return rows.filter((r) => r.firstSeenAt >= floor);
   }
 
+  /** How many settled picks are kept in memory (listResultsForWinLoss), over all its kept copies: for the health page. */
+  keptResultsCount(): number {
+    let n = 0;
+    for (const v of this.winLossRows.values()) n += v.rows.length;
+    return n;
+  }
+
   /** listResultsForWinLoss without the kept copy: reads and parses every settled pick from `sinceIso`. */
   readResultsForWinLoss(sinceIso: string, opts: { ignoreFreshStart?: boolean; includeHiddenLeagues?: boolean } = {}): Array<{
     id: number;

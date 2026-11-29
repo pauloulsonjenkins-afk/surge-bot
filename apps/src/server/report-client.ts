@@ -29,7 +29,19 @@ let nextId = 1;
 let restarts = 0;
 let givenUp = false;
 const waiting = new Map<number, { resolve: (b: Record<string, unknown>) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
-const stats = { done: 0, failed: 0, lastMs: null as number | null, lastError: null as string | null };
+const stats = {
+  done: 0,
+  failed: 0,
+  lastMs: null as number | null,
+  lastError: null as string | null,
+  /** The worker's own memory in use after its last report, and the most seen (MB). */
+  heapMb: null as number | null,
+  peakHeapMb: null as number | null,
+  /** How long each report last took on the worker: what it would hold the engine's thread for without the worker. */
+  reportMs: {} as Record<string, number>,
+};
+/** Which report each waiting request is for, so its time can be kept under its name. */
+const names = new Map<number, string>();
 
 /**
  * The worker doesn't keep Node running on its own (it is unref'd: the engine's server and timers do that). But while a
@@ -63,10 +75,17 @@ function spawn(dbPath: string): void {
     waiting.delete(reply.id);
     holdWhileWaiting();
     clearTimeout(wait.timer);
+    const name = names.get(reply.id);
+    names.delete(reply.id);
     if (reply.ok) {
       restarts = 0;
       stats.done++;
       stats.lastMs = reply.ms;
+      if (name) stats.reportMs[name] = reply.ms;
+      if (reply.heapMb != null) {
+        stats.heapMb = reply.heapMb;
+        stats.peakHeapMb = Math.max(stats.peakHeapMb ?? 0, reply.heapMb);
+      }
       wait.resolve(reply.body);
     } else {
       stats.failed++;
@@ -143,12 +162,13 @@ export function workerReport(name: ReportName, args: unknown[], resultsVersion: 
     }, TIMEOUT_MS);
     timer.unref?.();
     waiting.set(id, { resolve, reject, timer });
+    names.set(id, name);
     holdWhileWaiting();
     w.postMessage({ id, name, args, resultsVersion } satisfies ReportRequest);
   });
 }
 
 /** For the health page: is it on, how many reports it has done, and the last one's time. */
-export function reportWorkerStatus(): { on: boolean; done: number; failed: number; lastMs: number | null; lastError: string | null } {
-  return { on: reportWorkerReady(), ...stats };
+export function reportWorkerStatus(): { on: boolean; done: number; failed: number; lastMs: number | null; lastError: string | null; heapMb: number | null; peakHeapMb: number | null; reportMs: Record<string, number> } {
+  return { on: reportWorkerReady(), ...stats, reportMs: { ...stats.reportMs } };
 }
