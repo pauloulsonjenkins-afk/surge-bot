@@ -16,6 +16,12 @@ import type { ReportReply, ReportRequest } from "./report-worker";
 const TIMEOUT_MS = 30_000;
 /** After this many failures to start in a row the worker is left off until the engine restarts. */
 const MAX_RESTARTS = 5;
+/**
+ * The worker's own heap limit (MB). The engine and the worker share the container's 1 GB, which ran out on 29 Nov 2026
+ * (17:56) and took the whole engine down, Telegram with it. Over this, only the worker stops (ERR_WORKER_OUT_OF_MEMORY)
+ * and is started again; the engine carries on.
+ */
+export const WORKER_HEAP_MB = 320;
 
 let worker: Worker | null = null;
 let dbPathUsed: string | null = null;
@@ -49,7 +55,7 @@ function spawn(dbPath: string): void {
   // The built engine runs report-worker.js from the same folder; under tsx (tests) the .ts file needs tsx loaded too.
   const ts = __filename.endsWith(".ts");
   const file = join(__dirname, ts ? "report-worker.ts" : "report-worker.js");
-  const w = new Worker(file, { workerData: { dbPath }, ...(ts ? { execArgv: ["--import", "tsx"] } : {}) });
+  const w = new Worker(file, { workerData: { dbPath }, resourceLimits: { maxOldGenerationSizeMb: WORKER_HEAP_MB }, ...(ts ? { execArgv: ["--import", "tsx"] } : {}) });
   worker = w;
   w.on("message", (reply: ReportReply) => {
     const wait = waiting.get(reply.id);

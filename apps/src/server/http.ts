@@ -459,6 +459,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
         // (stall-profiler.ts): only names and times, nothing from the data.
         stalls: recentStalls().slice(0, 10),
         reportWorker: reportWorkerStatus(),
+        // The whole engine's memory (the report worker's included), against the container's 1 GB (29 Nov 2026: it ran out).
+        memory: (({ rss, heapUsed }) => ({ rssMb: Math.round(rss / 1048576), heapUsedMb: Math.round(heapUsed / 1048576) }))(process.memoryUsage()),
         // Public: whether alerts are being listened for, not which chat (the admin's Telegram status has the detail).
         telegram: (({ watching, lastAlertAt, lastSyncAt, connectError, sessionDead }) => ({ connected: watching !== null, lastAlertAt, lastSyncAt, connectError, sessionDead }))(
           getListenerStatus(),

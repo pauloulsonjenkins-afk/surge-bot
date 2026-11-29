@@ -184,7 +184,9 @@ export async function cachedReportVia(db: EngineDb, key: string, name: ReportNam
     const p = workerReport(name, args, db.resultsVersion())
       .catch((err: unknown): Promise<Record<string, unknown>> | Record<string, unknown> => {
         const why = err instanceof Error ? err.message : String(err);
-        if (!reportWorkerReady()) {
+        // Only when it wasn't running when asked: a worker that stopped during this report (it may have run out of
+        // memory on it) must not hand the same report to the engine's thread.
+        if (!reportWorkerReady() && /not running/.test(why)) {
           log.warn(`Report "${name}" is worked out on the engine's own thread while the report worker restarts: ${why}`);
           return timed(`report ${key} (worker restarting)`, () => runReport(db, name, args));
         }

@@ -109,7 +109,10 @@ export async function refreshLeagueFormOffThread(db: EngineDb, now = new Date())
     try {
       work = (await workerReport("league-form", [now.toISOString()], db.resultsVersion())) as unknown as LeagueFormWork;
     } catch (err) {
-      log.warn(`League form on the report worker failed, so it's worked out on the engine's thread: ${err instanceof Error ? err.message : String(err)}`);
+      // Not worked out here instead: what failed on the worker (out of memory, too slow) would hold the engine's thread.
+      // The stored form stays in use until the next hour.
+      log.warn(`League form on the report worker failed; the stored one stays until the next hour: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
     }
     // Worked out: a failure to store it (a deploy's hand-over refuses writes) isn't a reason to work it out again here.
     if (work) {

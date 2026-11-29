@@ -159,6 +159,42 @@ function stats(rows: Row[]): { n: number; hits: number; roi: number | null; low:
   return { n, hits: rows.filter((r) => r.hit).length, roi, low: roi === null ? null : roi - (1.96 * sd) / Math.sqrt(n) };
 }
 
+/** A slice's running totals, for the finder's one-pass search. */
+interface RunningTally {
+  n: number;
+  hits: number;
+  staked: number;
+  profit: number;
+  sumR: number;
+  sumR2: number;
+}
+const tallyNew = (): RunningTally => ({ n: 0, hits: 0, staked: 0, profit: 0, sumR: 0, sumR2: 0 });
+function tallyAdd(t: RunningTally, r: Row): void {
+  t.n++;
+  if (r.hit) t.hits++;
+  t.staked += r.stake;
+  t.profit += r.profit;
+  const x = r.profit / r.stake;
+  t.sumR += x;
+  t.sumR2 += x * x;
+}
+const tallyJoin = (a: RunningTally, b: RunningTally): RunningTally => ({
+  n: a.n + b.n,
+  hits: a.hits + b.hits,
+  staked: a.staked + b.staked,
+  profit: a.profit + b.profit,
+  sumR: a.sumR + b.sumR,
+  sumR2: a.sumR2 + b.sumR2,
+});
+/** The same figures as stats() gives for the same picks, from their totals. */
+function tallyStats(t: RunningTally): { n: number; hits: number; roi: number | null; low: number | null } {
+  if (t.n === 0) return { n: 0, hits: 0, roi: null, low: null };
+  const roi = t.staked > 0 ? t.profit / t.staked : null;
+  const mean = t.sumR / t.n;
+  const sd = Math.sqrt(Math.max(0, t.sumR2 - t.n * mean * mean) / Math.max(1, t.n - 1));
+  return { n: t.n, hits: t.hits, roi, low: roi === null ? null : roi - (1.96 * sd) / Math.sqrt(t.n) };
+}
+
 /**
  * A slice's return pulled towards its strategy's, by how few picks it has: weight n / (n + SHRINK_PICKS) on its own
  * figure. A slice is the best-looking part of a strategy out of ~200 tried, so its raw return flatters it; 40 picks at
@@ -286,22 +322,30 @@ export function findGolden(db: EngineDb, how: FinderHow = STRICT): GoldenSuggest
     const mid = all[Math.floor(all.length / 2)]!.at;
     const watched = new Set(segmentsOf(key).filter((s) => s.rule).map((s) => ruleId(s.rule!)));
     const parent = stats(all);
+    const older = all.map((r) => r.at < mid);
     const found: GoldenSuggestion[] = [];
     const foundPlaces: GoldenSuggestion[] = [];
     for (const rule of [...rules, ...placeRulesOf(all, times)]) {
       if (watched.has(ruleId(rule))) continue;
       const test = ruleTest(rule);
-      const inn = all.filter((r) => test(r.facts));
-      if (inn.length < MIN_IN || all.length - inn.length < MIN_IN) continue;
-      const rest = all.filter((r) => !test(r.facts));
-      const s = stats(inn);
-      const o = stats(rest);
+      // Totals in one pass, by in/out of the slice and older/newer half: no list of picks per slice tried. Building two
+      // lists for each of thousands of slices made the hourly search's memory climb (29 Nov 2026, with the wide net and
+      // places: the engine ran out of its 1 GB). The picks are listed only for a slice that passes, for the place checks.
+      const cells = [tallyNew(), tallyNew(), tallyNew(), tallyNew()]; // in-older, in-newer, out-older, out-newer
+      for (let i = 0; i < all.length; i++) tallyAdd(cells[(test(all[i]!.facts) ? 0 : 2) + (older[i] ? 0 : 1)]!, all[i]!);
+      const s = tallyStats(tallyJoin(cells[0]!, cells[1]!));
+      const o = tallyStats(tallyJoin(cells[2]!, cells[3]!));
+      if (s.n < MIN_IN || o.n < MIN_IN) continue;
       if (s.roi === null || o.roi === null || s.roi < how.minRoi || s.roi <= o.roi) continue;
       // Ranked by this, not filtered: a slice of a losing strategy can still be the part that works (what Golden is
       // for), but it starts further back than the same figures in a strategy that is level.
       const shrunk = shrunkRoi(s.roi, s.n, parent.roi ?? 0);
-      const halves = [(r: Row) => r.at < mid, (r: Row) => r.at >= mid].map((h) => ({ slice: stats(inn.filter(h)), rest: stats(rest.filter(h)) }));
+      const halves = [
+        { slice: tallyStats(cells[0]!), rest: tallyStats(cells[2]!) },
+        { slice: tallyStats(cells[1]!), rest: tallyStats(cells[3]!) },
+      ];
       if (!halves.every((h) => h.slice.roi !== null && h.rest.roi !== null && h.slice.n >= 10 && h.slice.roi > 0 && h.slice.roi - h.rest.roi >= how.beatBy)) continue;
+      const inn = all.filter((r) => test(r.facts));
       // Not one place's doing: across countries (leagueRobustness); a country slice across its leagues; a one-league
       // slice, which can't be split further, only with its whole likely range above break-even.
       const place = rule.find((r) => isPlaceRule(r));
