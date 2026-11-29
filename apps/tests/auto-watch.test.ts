@@ -86,3 +86,29 @@ test("lay ideas are laid by themselves in Sim, once; one stopped by hand stays s
   db.setSetting("lay_ideas_v2", JSON.stringify({ at: now.toISOString(), list: [idea] }));
   assert.deepEqual(autoWatchLayIdeas(db, now), [], "stopped by hand: not laid again");
 });
+
+test("the worker's retirement list is applied by the engine, only to the finder's own slices with no betting of their own", async () => {
+  const { retireSlices, watchSegment } = await import("../src/server/golden");
+  setCustomSegments([]);
+  const db = new EngineDb(":memory:", () => {});
+  loadCustomSegments(db);
+  const own = watchSegment(db, "time to fight", ["goals4"], new Date(), true);
+  const chosen = watchSegment(db, "time to fight", ["homeDown1"], new Date(), false);
+  const keys = [`time to fight#${own.id}`, `time to fight#${chosen.id}`];
+  // As the hourly run hands it over from the worker.
+  const added = autoWatchGoldenFinds(db, new Date(), { strict: [], wide: [], retire: keys });
+  assert.deepEqual(added, []);
+  const left = loadCustomSegments(db).map((c) => c.id);
+  assert.ok(!left.includes(own.id), "the finder's own, going nowhere: retired");
+  assert.ok(left.includes(chosen.id), "one chosen by hand is never retired");
+  assert.deepEqual(retireSlices(db, keys), [], "nothing left to retire");
+  setCustomSegments([]);
+});
+
+test("a settled pick is kept with only the stats the slice features read", async () => {
+  const { FACT_STATS } = await import("../src/server/segments");
+  const db = history();
+  const row = db.listResultsForWinLoss("1970-01-01T00:00:00.000Z").find((r) => r.facts)!;
+  for (const k of Object.keys(row.facts!.stats)) assert.ok((FACT_STATS as readonly string[]).includes(k), k);
+  setCustomSegments([]);
+});

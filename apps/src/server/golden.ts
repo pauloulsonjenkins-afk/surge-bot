@@ -373,14 +373,15 @@ export function findGolden(db: EngineDb, how: FinderHow = STRICT): GoldenSuggest
   return out.sort(byShrunk).slice(0, how.total);
 }
 
-/** What the finder found: what it suggests (STRICT) and the wider net it also watches (WIDE). */
+/** What the finder found: what it suggests (STRICT), the wider net it also watches (WIDE), and its own slices to retire. */
 export interface GoldenFinds {
   strict: GoldenSuggestion[];
   wide: GoldenSuggestion[];
+  retire?: string[];
 }
-/** Both searches, for the report worker (reports.ts "golden-find"). Reads only. */
-export function goldenFinds(db: EngineDb): GoldenFinds {
-  return { strict: findGolden(db), wide: findGolden(db, WIDE) };
+/** Both searches and the retirement check, for the report worker (reports.ts "golden-find"). Reads only. */
+export function goldenFinds(db: EngineDb, now = new Date()): GoldenFinds {
+  return { strict: findGolden(db), wide: findGolden(db, WIDE), retire: quietSlicesToRetire(db, now) };
 }
 
 /**
@@ -440,24 +441,41 @@ export const QUIET_LIMITS = { perStrategy: 60, total: 600, retireAfterDays: 14, 
  * `TOLD_KEY` stays, so the finder doesn't add them straight back. Returns what was retired.
  */
 export function retireQuietSlices(db: EngineDb, now = new Date()): CustomSegment[] {
+  return retireSlices(db, quietSlicesToRetire(db, now));
+}
+
+/**
+ * Which of the finder's own slices are going nowhere ("strategyKey#id"). Reads only, so the report worker works it out
+ * (goldenFinds): it reads every settled pick, which held the engine's thread for 5.5 s each hour (29 Nov 2026, 19:30).
+ */
+export function quietSlicesToRetire(db: EngineDb, now = new Date()): string[] {
   const bets = getSendingSettings(db).segmentBets;
   const auto = loadCustomSegments(db).filter((c) => c.auto && !bets[`${c.strategyKey}#${c.id}`]);
   if (auto.length === 0) return [];
   const returns = computeStrategyReturns(db, null);
-  const retired: CustomSegment[] = [];
+  const out: string[] = [];
   for (const c of auto) {
     if (now.getTime() - Date.parse(c.since) < QUIET_LIMITS.retireAfterDays * 86_400_000) continue;
     const inn = returns[c.strategyKey]?.segments?.find((s) => s.id === c.id)?.in.all;
     const n = inn?.counted ?? 0;
     const losing = n >= QUIET_LIMITS.losingFrom && (inn?.roi ?? 0) < 0;
     if (n >= QUIET_LIMITS.fewPicks && !losing) continue;
-    retired.push(c);
+    out.push(`${c.strategyKey}#${c.id}`);
   }
-  if (retired.length > 0) {
-    const gone = new Set(retired.map((c) => `${c.strategyKey}#${c.id}`));
-    saveCustom(db, loadCustomSegments(db).filter((c) => !gone.has(`${c.strategyKey}#${c.id}`)));
-    log.info(`Golden finder: retired ${retired.length} quiet slice(s) going nowhere: ${retired.map((c) => `${displayName(db, c.strategyKey)} ${ruleLabel(c.rule)}`).join("; ")}.`);
-  }
+  return out;
+}
+
+/** Stops watching these finder slices ("strategyKey#id"), still auto and with no betting of their own. Returns those retired. */
+export function retireSlices(db: EngineDb, keys: string[]): CustomSegment[] {
+  if (keys.length === 0) return [];
+  const bets = getSendingSettings(db).segmentBets;
+  const gone = new Set(keys);
+  const list = loadCustomSegments(db);
+  const retired = list.filter((c) => gone.has(`${c.strategyKey}#${c.id}`) && c.auto && !bets[`${c.strategyKey}#${c.id}`]);
+  if (retired.length === 0) return [];
+  const out = new Set(retired.map((c) => `${c.strategyKey}#${c.id}`));
+  saveCustom(db, list.filter((c) => !out.has(`${c.strategyKey}#${c.id}`)));
+  log.info(`Golden finder: retired ${retired.length} quiet slice(s) going nowhere: ${retired.map((c) => `${displayName(db, c.strategyKey)} ${ruleLabel(c.rule)}`).join("; ")}.`);
   return retired;
 }
 
@@ -472,7 +490,9 @@ export const isProven = (g: GoldenSuggestion) => g.slice.n >= PROVEN.bets && g.s
  * (autoWatchGoldenFindsOffThread); without them, both searches are made here.
  */
 export function autoWatchGoldenFinds(db: EngineDb, now = new Date(), finds?: GoldenFinds): CustomSegment[] {
-  retireQuietSlices(db, now);
+  // The worker's retirement list when it worked the finds out; otherwise worked out here.
+  if (finds?.retire) retireSlices(db, finds.retire);
+  else retireQuietSlices(db, now);
   // The page's suggestions, kept fresh by this hourly search when it comes from the worker.
   if (finds) db.setSetting(FOUND_KEY, JSON.stringify({ at: now.toISOString(), list: finds.strict }));
   const list = finds?.strict ?? goldenSuggestions(db, now).list;

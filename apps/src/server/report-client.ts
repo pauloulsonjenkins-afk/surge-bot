@@ -25,6 +25,15 @@ export const WORKER_HEAP_MB = 320;
 
 let worker: Worker | null = null;
 let dbPathUsed: string | null = null;
+/**
+ * SLEEP (owner, 29 Nov 2026: memory, without a bigger container). After IDLE_MS with nothing asked of it, the worker is
+ * stopped, giving back its memory (100-190 MB: its own copy of every settled pick and its working memory), and started
+ * again by the next request, which then waits a few seconds longer. Betting never waits on it either way.
+ */
+export const IDLE_MS = 15 * 60_000;
+let asleep = false;
+let lastUsed = Date.now();
+let idleTimer: NodeJS.Timeout | null = null;
 let nextId = 1;
 let restarts = 0;
 let givenUp = false;
@@ -116,6 +125,17 @@ function spawn(dbPath: string): void {
   w.unref();
 }
 
+/** Puts the worker to sleep if nothing has been asked of it for IDLE_MS. Returns whether it went to sleep. */
+export function sleepIfIdle(now = Date.now()): boolean {
+  const w = worker;
+  if (!w || waiting.size > 0 || now - lastUsed < IDLE_MS) return false;
+  asleep = true;
+  worker = null; // before terminate: its exit isn't taken for a crash
+  void w.terminate().catch(() => {});
+  log.info(`Report worker asleep after ${Math.round(IDLE_MS / 60_000)} minutes unused: its memory is given back until it's next needed.`);
+  return true;
+}
+
 /** Starts the worker for this database file. Does nothing unless REPORT_WORKER=1 (or `force`, for tests). */
 export function startReportWorker(dbPath: string, force = false): boolean {
   if (worker || dbPath === ":memory:") return worker !== null;
@@ -123,6 +143,12 @@ export function startReportWorker(dbPath: string, force = false): boolean {
   dbPathUsed = dbPath;
   givenUp = false;
   restarts = 0;
+  asleep = false;
+  lastUsed = Date.now();
+  if (!idleTimer) {
+    idleTimer = setInterval(() => sleepIfIdle(), 60_000);
+    idleTimer.unref();
+  }
   try {
     spawn(dbPath);
     log.info("Report worker started: the admin's reports are worked out off the engine's main thread.");
@@ -138,17 +164,30 @@ export async function stopReportWorker(): Promise<void> {
   const w = worker;
   dbPathUsed = null;
   worker = null;
+  asleep = false;
+  if (idleTimer) clearInterval(idleTimer);
+  idleTimer = null;
   failAll("The report worker was stopped.");
   if (w) await w.terminate().catch(() => {});
 }
 
-/** Whether a report can be handed to the worker right now. */
+/** Whether a report can be handed to the worker right now (asleep counts: asking wakes it). */
 export function reportWorkerReady(): boolean {
-  return worker !== null && !givenUp;
+  return (worker !== null || (asleep && dbPathUsed !== null)) && !givenUp;
 }
 
 /** Asks the worker for a report. Rejects if it isn't running, fails or takes too long: the caller then works it out itself. */
 export function workerReport(name: ReportName, args: unknown[], resultsVersion: number): Promise<Record<string, unknown>> {
+  lastUsed = Date.now();
+  if (!worker && asleep && dbPathUsed !== null && !givenUp) {
+    asleep = false;
+    try {
+      spawn(dbPathUsed);
+      log.info(`Report worker woken for "${name}".`);
+    } catch (err) {
+      return Promise.reject(new Error(`The report worker is not running (it couldn't wake: ${err instanceof Error ? err.message : String(err)}).`));
+    }
+  }
   const w = worker;
   if (!w || givenUp) return Promise.reject(new Error("The report worker is not running."));
   const id = nextId++;
@@ -169,6 +208,6 @@ export function workerReport(name: ReportName, args: unknown[], resultsVersion: 
 }
 
 /** For the health page: is it on, how many reports it has done, and the last one's time. */
-export function reportWorkerStatus(): { on: boolean; done: number; failed: number; lastMs: number | null; lastError: string | null; heapMb: number | null; peakHeapMb: number | null; reportMs: Record<string, number> } {
-  return { on: reportWorkerReady(), ...stats, reportMs: { ...stats.reportMs } };
+export function reportWorkerStatus(): { on: boolean; asleep: boolean; done: number; failed: number; lastMs: number | null; lastError: string | null; heapMb: number | null; peakHeapMb: number | null; reportMs: Record<string, number> } {
+  return { on: reportWorkerReady(), asleep, ...stats, reportMs: { ...stats.reportMs } };
 }

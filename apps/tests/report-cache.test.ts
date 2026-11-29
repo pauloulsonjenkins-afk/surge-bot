@@ -15,7 +15,7 @@ import { cachedReport, clearReportCache, REPORT_TTL_MS, STALE_OK_MS, STRATEGIES_
 
 /** Lets the background refresh of an out-of-date report run (it goes straight after the stale one is shown). */
 const tick = () => new Promise<void>((r) => setImmediate(r));
-import { warmReportCache } from "../src/server/http";
+import { noteSiteRequest, warmReportCache } from "../src/server/http";
 import { ALL_TIME, computeStrategyForm, computeStrategyReturns, saveWinLossSettings } from "../src/server/winloss";
 import { computeLeagueReturns } from "../src/server/league-returns";
 import { AdviceChanged, applyAdvice, autoApplyStakes, strategyAdvice, visibleAdvice } from "../src/server/strategy-advice";
@@ -97,6 +97,13 @@ test("Today keeps its own much shorter reuse window: 10 seconds, not a minute, s
 test("the background warmer fills Today and Strategies ahead of a request, and doesn't throw on a broken db", () => {
   const db = engine();
   clearReportCache(db);
+  // Nobody using the site: nothing is worked out ahead (so the report worker can sleep).
+  noteSiteRequest(0);
+  warmReportCache(db);
+  assert.equal(cachedReport(db, "today", () => ({ ran: true }), Date.now(), TODAY_TTL_MS).ran, true, "idle site: not warmed");
+  clearReportCache(db);
+  // The site in use: warmed.
+  noteSiteRequest();
   warmReportCache(db);
   const t = Date.now();
   assert.equal(cachedReport(db, "today", () => ({ ran: true }), t, TODAY_TTL_MS).ran, undefined, "already warm: the kept body, not a fresh compute");

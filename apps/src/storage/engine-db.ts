@@ -26,11 +26,24 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { leagueCountryFromText, type ParsedAlert } from "../inplayguru/parse-alert";
-import { extraFacts, leagueKeyPart } from "../server/segments";
+import { extraFacts, factStats, leagueKeyPart } from "../server/segments";
 import type { ScheduleFixture } from "../fixtures/api-football";
 import type { SimRecord } from "../server/pricing";
 import type { HorseBet, HorseDay, HorseSuggestion } from "../server/horses";
 import type { BetfairCompetition } from "../betfair/competitions";
+
+const sharedStrings = new Map<string, string>();
+/**
+ * One copy of a string seen many times (strategy, market, league and country names in the kept settled picks): each row
+ * read from SQLite otherwise gets its own copy, thousands of times over, in the engine's memory and the worker's.
+ */
+function shared<T extends string | null>(s: T): T {
+  if (s === null) return s;
+  const hit = sharedStrings.get(s);
+  if (hit !== undefined) return hit as T;
+  if (sharedStrings.size < 20_000) sharedStrings.set(s, s);
+  return s;
+}
 
 /** A change SQLite refused because the database is read-only: during a deploy's hand-over, see EngineDb.setReadOnly. */
 export function isReadOnlyError(err: unknown): boolean {
@@ -2484,13 +2497,14 @@ export class EngineDb {
         facts = {
           goalsHome: typeof p.goalsHome === "number" ? p.goalsHome : null,
           goalsAway: typeof p.goalsAway === "number" ? p.goalsAway : null,
-          stats: p.stats && typeof p.stats === "object" ? p.stats : {},
+          // Only the stats the slice features read (segments.ts FACT_STATS): this copy is kept in memory, twice.
+          stats: factStats(p.stats),
           preMatch1x2: p.odds?.preMatch1x2 ?? null,
           live1x2: p.odds?.live1x2 ?? null,
           minute: typeof p.minute === "number" ? p.minute : null,
           country: r.country ?? null,
           // For slices of one league (segments.ts PLACES).
-          leagueKey: r.competition ? leagueIdentity(r.competition, r.country ?? null).key : null,
+          leagueKey: r.competition ? shared(leagueIdentity(r.competition, r.country ?? null).key) : null,
           // The alert's own posting time when known: a catch-up sync can store an alert well after it was sent.
           ...extraFacts({ ...p, competition: r.competition, alertAt: r.message_at ?? r.first_seen_at }),
         };
@@ -2540,8 +2554,9 @@ export class EngineDb {
       return {
         id: r.id,
         firstSeenAt: r.first_seen_at,
-        strategy: r.strategy,
-        market: r.market,
+        // Names repeated across thousands of picks are kept once (shared), not once per pick.
+        strategy: shared(r.strategy),
+        market: shared(r.market),
         result: r.result,
         targetLine,
         overLine,
@@ -2549,8 +2564,8 @@ export class EngineDb {
         favouriteOdds,
         layOdds,
         edgeBet,
-        competition: r.competition,
-        country: r.country,
+        competition: shared(r.competition),
+        country: shared(r.country),
         sentStake,
         sent: isLivePlacement(placement),
         placement,

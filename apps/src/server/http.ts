@@ -110,7 +110,7 @@ import { priceCheckReport } from "../betfair/price-check";
 import { liveBetCounter, moneyProblems, unconfirmed } from "./money-guard";
 import { loopDelay, timed } from "./loop-delay";
 import { recentStalls } from "./stall-profiler";
-import { reportWorkerReady, reportWorkerStatus } from "./report-client";
+import { IDLE_MS, reportWorkerReady, reportWorkerStatus } from "./report-client";
 import { runReport } from "./reports";
 import { adviceFromComputed, AdviceChanged, agentDates, applyAdvice, applyAllAdvice, snoozeAdvice, snoozedAdvice, visibleAdvice, type Advice } from "./strategy-advice";
 import { clashCheck } from "./clash-check";
@@ -237,7 +237,22 @@ export function buildStrategiesReport(db: EngineDb, since: string | null): Recor
  * Works out the heaviest, most-viewed admin reports ahead of time, so a view is (almost) always a cache hit instead of
  * holding up the engine's one thread (which also places bets) while the admin waits. Call every 30-60s; never throws.
  */
+let lastSiteRequest = 0;
+/** The site (or the agents) asked the engine for something now. */
+export function noteSiteRequest(now = Date.now()): void {
+  lastSiteRequest = now;
+}
+/** Whether the admin site (or the agents) asked the engine for anything in the last `ms`. */
+export function siteActiveWithin(ms: number, now = Date.now()): boolean {
+  return now - lastSiteRequest < ms;
+}
+
+/**
+ * Keeps the busiest pages' figures ready, but only while someone is using the site (29 Nov 2026): every 45 s around
+ * the clock it kept the report worker from ever sleeping, and the engine's memory with it.
+ */
 export function warmReportCache(db: EngineDb): void {
+  if (!siteActiveWithin(IDLE_MS)) return;
   const failed = (err: unknown) => log.warn(`Warming the report cache failed: ${err instanceof Error ? err.message : String(err)}`);
   // Without the report worker: here and now, as it always was.
   if (!reportWorkerReady()) {
@@ -417,6 +432,8 @@ export function createEngineHttpServer(env: ServerEnv, db: EngineDb, backups: Pi
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const rawUrl = req.url ?? "/";
     const path = rawUrl.split("?")[0] ?? "/";
+    // The site in use (not DigitalOcean's health check, nor an outside monitor's): the warm-up runs while it is.
+    if (path.startsWith("/internal/")) noteSiteRequest();
 
     // A deploy's hand-over: every change is refused up front, before a route does anything (a bet, a setting), so the
     // website shows why and nothing is half done. Pages still load from this container until the new one is up.

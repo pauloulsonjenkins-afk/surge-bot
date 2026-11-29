@@ -107,6 +107,24 @@ function favLead(f: AlertFacts): number | null {
   return d === null || !fav ? null : fav === "home" ? d : -d;
 }
 
+/**
+ * The alert stats the FEATURES below read: the only ones kept with each settled pick in memory (engine-db.ts
+ * listResultsForWinLoss). Each alert carries many more; keeping them all, in the engine's copy and the report worker's,
+ * cost memory the 1 GB container hasn't got (29 Nov 2026). A feature reading another stat must add it here.
+ */
+export const FACT_STATS = ["Dangerous Attacks", "Momentum", "Shots On Target", "Red Cards", "xG"] as const;
+
+/** Just the FACT_STATS from an alert's stats. */
+export function factStats(stats: unknown): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {};
+  if (!stats || typeof stats !== "object") return out;
+  for (const k of FACT_STATS) {
+    const v = (stats as Record<string, unknown>)[k];
+    if (Array.isArray(v) && v.length === 2) out[k] = v as [number, number];
+  }
+  return out;
+}
+
 /** The building blocks the Golden finder combines (two at most, from different groups). */
 export const FEATURES = {
   score00: { group: "score", label: "0-0", test: (f: AlertFacts) => total(f) === 0 },

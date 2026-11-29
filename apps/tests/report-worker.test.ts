@@ -9,7 +9,7 @@ import { parseAlert } from "../src/inplayguru/parse-alert";
 import { recordSimBets, saveSendingSettings } from "../src/inplayguru/bet-feed";
 import { setCustomSegments } from "../src/server/segments";
 import { runReport, isReportName } from "../src/server/reports";
-import { reportWorkerReady, reportWorkerStatus, startReportWorker, stopReportWorker, workerReport } from "../src/server/report-client";
+import { IDLE_MS, reportWorkerReady, reportWorkerStatus, sleepIfIdle, startReportWorker, stopReportWorker, workerReport } from "../src/server/report-client";
 import { cachedReportVia, clearReportCache, freshReportVia, TODAY_TTL_MS } from "../src/server/report-cache";
 import { refreshLeagueFormOffThread, storedBacktest, workOutLeagueForm } from "../src/server/league-form";
 import { getStoredLeagueForm } from "../src/inplayguru/league-form";
@@ -147,6 +147,16 @@ test("a report the worker can't do is refused, and the page still gets its repor
   clearReportCache(db);
   const body = await cachedReportVia(db, "winloss:all", "winloss", ["all"]);
   assert.deepEqual(steady(body), steady(runReport(db, "winloss", ["all"])));
+});
+
+test("unused for a while the worker sleeps, giving its memory back; the next request wakes it, with the same figures", async () => {
+  assert.equal(sleepIfIdle(Date.now()), false, "just used: stays awake");
+  assert.equal(sleepIfIdle(Date.now() + IDLE_MS + 1_000), true);
+  assert.equal(reportWorkerStatus().asleep, true);
+  assert.equal(reportWorkerReady(), true, "asleep still counts as ready: asking wakes it");
+  const woken = await workerReport("strategies", [null], db.resultsVersion());
+  assert.equal(reportWorkerStatus().asleep, false);
+  assert.deepEqual(steady(woken), steady(runReport(db, "strategies", [null])));
 });
 
 test("stopped: reports carry on from the engine's own thread", async () => {
