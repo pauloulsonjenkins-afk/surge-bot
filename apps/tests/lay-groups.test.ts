@@ -39,8 +39,11 @@ test("it is laid in the Over/Under market on the Over selection, priced from Bet
   db.upsertLivePick("c", 2, alert("Time to fight", "🇪🇸 Spain La Liga", [1, 0]), back);
   const q = db.getLivePickByMessage("c", 2)!;
   assert.deepEqual(feedMarket(p, getSendingSettings(db), (n) => n), feedMarket(q, getSendingSettings(db), (n) => n));
-  // Lay at 1.80: risk £0.80 to win £1, so it pays like a back bet at 1.80 / 0.80 = 2.25.
-  assert.equal(pickOdds({ market: "NEXT_GOAL_LAY", targetLine: 1.5, overLine: 1.5, overOdds: 1.7, favouriteOdds: null, betOdds: null, exchangeOdds: 1.8, takenOdds: null }, null)?.odds, 2.25);
+  // Lay at 1.80: risk £0.80 to win £1, so it pays like a back bet at 1.80 / 0.80 = 2.25. In Sim it is laid 2% higher, as
+  // real lays are matched (pricing.ts SIM_LAY_SLIPPAGE): 1.836, paying like 1.836 / 0.836 = 2.196.
+  assert.equal(pickOdds({ market: "NEXT_GOAL_LAY", targetLine: 1.5, overLine: 1.5, overOdds: 1.7, favouriteOdds: null, betOdds: null, exchangeOdds: 1.8, takenOdds: null }, null)?.odds, 2.196);
+  // A price actually matched is used as it is: a Betfair bet at 1.80 pays like 2.25.
+  assert.equal(pickOdds({ market: "NEXT_GOAL_LAY", targetLine: 1.5, overLine: 1.5, overOdds: 1.7, favouriteOdds: null, betOdds: 1.8, exchangeOdds: null, takenOdds: null }, null)?.odds, 2.25);
 });
 
 test("LAY picks are made for the groups, once, never against a Live back bet, and settle with their source", () => {
@@ -85,5 +88,5 @@ test("LAY home win: each Matched odds home alert gets a LAY of the home side in 
   assert.equal(parseAlert(layText(moh([0, 1]), LAY_GROUPS[3]!)).result, "hit", "an away win: the LAY wins");
   assert.equal(parseAlert(layText(moh([2, 1]), LAY_GROUPS[3]!)).result, "miss", "a home win: the LAY loses");
   // Lay the home side at 2.50: risk £1.50 to win £1, so it pays like a back bet at 2.50 / 1.50.
-  assert.equal(pickOdds({ market: "HOME_WIN_LAY", targetLine: null, overLine: null, overOdds: null, favouriteOdds: null, betOdds: null, exchangeOdds: 2.5, takenOdds: null }, null)?.odds, 1.667);
+  assert.equal(pickOdds({ market: "HOME_WIN_LAY", targetLine: null, overLine: null, overOdds: null, favouriteOdds: null, betOdds: null, exchangeOdds: 2.5, takenOdds: null }, null)?.odds, 1.645, "laid 2% higher in Sim: 2.55 / 1.55");
 });

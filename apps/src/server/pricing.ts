@@ -145,6 +145,14 @@ export function hitRateRange(hits: number, settled: number): { low: number; high
   return { low: Math.round(Math.max(0, centre - half) * 1000) / 10, high: Math.round(Math.min(1, centre + half) * 1000) / 10 };
 }
 
+/**
+ * How much higher than the lay price read before betting a lay is priced in Sim (owner, 29 Nov 2026: 2%). Real lays were
+ * matched about 2.5% above the price recorded at the alert (22 of 26 Comeback Roast bets and 22 of 28 Dominant momentum
+ * bets matched higher), so a lay priced at the recorded price made its Sim record look better than real bets can do.
+ * Applies to LAY next goal and LAY home win only; a matched price (a Betfair bet, or one taken by hand) is never changed.
+ */
+export const SIM_LAY_SLIPPAGE = 0.02;
+
 /** A pick's price and where it came from, in the order described at the top of this file; null when there is none. */
 export function pickOdds(
   r: Pick<PriceableResult, "market" | "targetLine" | "overLine" | "overOdds" | "favouriteOdds" | "betOdds" | "exchangeOdds" | "takenOdds">,
@@ -155,10 +163,13 @@ export function pickOdds(
   if (r.market === "NEXT_GOAL_LAY" || r.market === "HOME_WIN_LAY") {
     const eq = (a: number) => Math.round((a / (a - 1)) * 1000) / 1000;
     if (r.takenOdds != null && r.takenOdds > 1.01) return { odds: eq(r.takenOdds), source: "taken" };
-    if (r.exchangeOdds != null && r.exchangeOdds > 1.01) return { odds: eq(r.exchangeOdds), source: "exchange" };
+    // A price read before betting (Betfair's at the alert, or the alert's own) is laid SIM_LAY_SLIPPAGE higher, as real
+    // lays are matched; a price actually matched (taken by hand, or a Betfair bet) is used as it is.
+    if (r.exchangeOdds != null && r.exchangeOdds > 1.01) return { odds: eq(r.exchangeOdds * (1 + SIM_LAY_SLIPPAGE)), source: "exchange" };
     if (r.betOdds != null && r.betOdds > 1.01) return { odds: eq(r.betOdds), source: "bet" };
     const quoted = alertOddsOf(r);
-    if (quoted !== null) return { odds: quoted, source: "alert" };
+    // The alert's quote comes as what the lay pays (L / (L - 1)): back to the lay price L, slipped, and again.
+    if (quoted !== null && quoted > 1) return { odds: eq((quoted / (quoted - 1)) * (1 + SIM_LAY_SLIPPAGE)), source: "alert" };
     return assumedOdds !== null ? { odds: assumedOdds, source: "assumed" } : null;
   }
   if (r.takenOdds != null && r.takenOdds > 1) return { odds: r.takenOdds, source: "taken" };

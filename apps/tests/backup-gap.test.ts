@@ -11,6 +11,11 @@ import { join } from "node:path";
 import { BackupScheduler } from "../src/storage/spaces-sync";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits until `ok` holds (or 2 s pass): a fixed short wait failed when the machine was busy running every test at once. */
+async function until(ok: () => boolean): Promise<void> {
+  const end = Date.now() + 2000;
+  while (!ok() && Date.now() < end) await wait(10);
+}
 
 function scheduler(minGapMs: number) {
   let uploads = 0;
@@ -44,7 +49,7 @@ test("a steady stream of changes uploads once per gap, not after every pause", a
 test("stopping uploads the last change straight away, gap or not", async () => {
   const { s, uploads } = scheduler(60_000);
   s.markDirty();
-  await wait(50);
+  await until(() => uploads() >= 1);
   assert.equal(uploads(), 1, "the first change goes after the debounce");
   s.markDirty();
   await wait(50);
