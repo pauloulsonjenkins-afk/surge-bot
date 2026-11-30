@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchAdminStrategies, mergeAdminStrategy } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 import { summariseStrategy } from "@/lib/strategy-summary";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     if (params.get("view") === "summary") return NextResponse.json({ strategies: data.strategies.map(summariseStrategy) });
     return NextResponse.json(data);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchPickDays } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 // Signed-in only. The days that have picks, for the Results page's date picker.
 export const runtime = "nodejs";
@@ -13,6 +14,6 @@ export async function GET() {
   try {
     return NextResponse.json({ days: await fetchPickDays() });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

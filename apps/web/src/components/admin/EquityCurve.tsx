@@ -7,8 +7,8 @@ import { useStrategyEquity, type StrategyEquity } from "@/queries/use-strategies
 import type { PickMode } from "@/server/engine-client";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { gbp } from "@/lib/format";
+import { ukDayTime as whenFmt } from "@/lib/uk-time";
 
-const whenFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 
 interface Row {

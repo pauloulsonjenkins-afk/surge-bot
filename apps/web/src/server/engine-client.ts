@@ -68,10 +68,10 @@ export async function fetchRecentPicks(limit = 50): Promise<EnginePick[]> {
   return (await engineCall<{ picks: EnginePick[] }>(`/internal/picks?limit=${limit}`, "the raw alerts")).picks;
 }
 
-/** One Telegram alert, parsed. Mirrors LivePick in the engine's engine-db.ts. */
 /** How a settled pick was bet: matched on Betfair, placed by hand, sent before Betfair was checked, sent but never placed, or Sim. */
 type PickPlacement = "betfair" | "manual" | "legacy" | "notPlaced" | "sim";
 
+/** One Telegram alert, parsed. Mirrors LivePick in the engine's engine-db.ts. */
 export interface LivePick {
   id: number;
   marketCheck?: "ok" | "noMarket" | "noSelection" | null;

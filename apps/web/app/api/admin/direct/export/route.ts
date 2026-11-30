@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchDirectExport } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 // Admin only. Every direct betting record as a CSV file that opens in Excel.
 export const runtime = "nodejs";
@@ -21,6 +22,6 @@ export async function GET() {
       },
     });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

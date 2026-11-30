@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { secretMatches } from "./secret-key";
 
 /**
  * The read-only key the AI agents use (ops/agents, .claude/agents): Ops Watch, the Strategy Auditor and the Skeptic read
@@ -9,9 +9,6 @@ import { createHash, timingSafeEqual } from "node:crypto";
 export const AGENT_KEY_HEADER = "x-agent-key";
 const MIN_LENGTH = 24;
 
-const digest = (s: string) => createHash("sha256").update(s, "utf8").digest();
-
 export function agentKeyValid(provided: string | null | undefined, configured = process.env.AGENT_READ_KEY): boolean {
-  if (!configured || configured.length < MIN_LENGTH || !provided) return false;
-  return timingSafeEqual(digest(provided), digest(configured));
+  return secretMatches(provided, configured, MIN_LENGTH);
 }

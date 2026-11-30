@@ -8,16 +8,15 @@ import { ListSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import { QueryError } from "@/components/ui/QueryError";
 import { useSchedule, type ScheduleFixture, type ScheduleWhen } from "@/queries/use-schedule";
 import { useShowMore } from "@/components/ui/ShowMore";
+import { ukClock as ukTime, ukDayMonth as ukDayShort } from "@/lib/uk-time";
 
 /** Countries shown first, then everything else by number of games. */
 const PINNED_COUNTRIES = ["England", "Scotland", "Wales", "World"];
 /** How many country sections start open. */
 const OPEN_BY_DEFAULT = 3;
 
-const ukTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 const ukDateLong = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" });
 const ukDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" });
-const ukDayShort = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
 const FRESH_MS = 24 * 60 * 60 * 1000;
 
 function kickoffTime(f: ScheduleFixture): string {

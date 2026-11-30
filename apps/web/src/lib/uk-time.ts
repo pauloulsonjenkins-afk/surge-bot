@@ -23,3 +23,14 @@ export function ukMidnightIso(now: Date = new Date()): string {
   }
   return new Date(midnightUtc).toISOString();
 }
+
+// The UK date and time formats the pages show, made once here (making a formatter is the slow part).
+const ukFormat = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", ...o });
+/** "30 Nov, 14:05" */
+export const ukDayTime = ukFormat({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** "30 Nov" */
+export const ukDayMonth = ukFormat({ day: "numeric", month: "short" });
+/** "14:05" */
+export const ukClock = ukFormat({ hour: "2-digit", minute: "2-digit" });
+/** "14:05:09" */
+export const ukClockSeconds = ukFormat({ hour: "2-digit", minute: "2-digit", second: "2-digit" });

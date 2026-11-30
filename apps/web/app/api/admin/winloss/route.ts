@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchWinLoss, parsePickMode, saveWinLoss, type WinLossPatch } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 import { payingSummary } from "@/lib/paying-summary";
+import { engineFailed } from "@/server/public-error";
 
 // Signed-in only: this holds stakes and profit figures and is never part of the public view.
 export const runtime = "nodejs";
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
     if (params.get("view") === "paying") return NextResponse.json(payingSummary(report));
     return NextResponse.json(report);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 
@@ -26,6 +27,6 @@ export async function PUT(request: Request) {
     const mode = parsePickMode(new URL(request.url).searchParams.get("mode"));
     return NextResponse.json(await saveWinLoss((await request.json()) as WinLossPatch, mode));
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

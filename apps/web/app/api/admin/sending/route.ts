@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ConfirmNeeded, fetchSending, saveSending, type SendingPatch } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export async function GET() {
   try {
     return NextResponse.json(await fetchSending());
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 
@@ -22,6 +23,6 @@ export async function PUT(request: Request) {
   } catch (err) {
     // Nothing was saved: the page asks for the figure to be typed again and sends it as `confirm`.
     if (err instanceof ConfirmNeeded) return NextResponse.json({ error: "confirm_needed", reason: err.reason, confirm: err.items }, { status: 422 });
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

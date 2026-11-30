@@ -31,8 +31,11 @@ export function tidyText(s: string): string {
     .replace(/(^|[\s(\[,;:])-(?=[£\d])/g, "$1\u2212");
 }
 
+const numberFmt = new Intl.NumberFormat("en-GB");
+
+/** A count as the app shows it: "1,234". One formatter for every call (making one is the slow part). */
 export function formatNumber(value: number): string {
-  return new Intl.NumberFormat("en-GB").format(value);
+  return numberFmt.format(value);
 }
 
 /** Money as the app shows it: "+£4.00", "−£2.00" (a true minus sign), "£0.00". signed = false leaves off the "+". */

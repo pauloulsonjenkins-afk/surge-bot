@@ -1,19 +1,15 @@
 import { NextResponse } from "next/server";
-import { createHash, timingSafeEqual } from "node:crypto";
 import { putHorseSuggestions, reportHorseImportFailed } from "@/server/engine-client";
 import { clientIp, overLimit } from "@/server/throttle";
+import { secretMatches } from "@/server/secret-key";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Constant-time comparison of the importer's key with HORSE_IMPORT_KEY (hashed first so the lengths always match). */
 function keyOk(req: Request): boolean {
-  const expected = process.env.HORSE_IMPORT_KEY;
-  if (!expected || expected.length < 20) return false;
   const header = req.headers.get("authorization") ?? "";
-  const given = header.startsWith("Bearer ") ? header.slice(7) : "";
-  const h = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(h(given), h(expected));
+  return secretMatches(header.startsWith("Bearer ") ? header.slice(7) : "", process.env.HORSE_IMPORT_KEY, 20);
 }
 
 /**

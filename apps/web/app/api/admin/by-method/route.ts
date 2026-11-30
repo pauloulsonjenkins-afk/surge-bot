@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchByMethod } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 // Signed-in only: this holds stakes and profit figures.
 export const runtime = "nodejs";
@@ -12,6 +13,6 @@ export async function GET() {
   try {
     return NextResponse.json(await fetchByMethod());
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

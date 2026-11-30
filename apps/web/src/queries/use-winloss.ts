@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PickMode, WinLossPatch, WinLossState } from "@/server/engine-client";
-import { ApiFetchError, getJson } from "./fetch-json";
+import { ApiFetchError, getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 import type { PayingSummary } from "@/lib/paying-summary";
 
@@ -35,16 +35,7 @@ export function useSaveWinLoss(mode: PickMode = "all") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (patch: WinLossPatch): Promise<WinLossState> => {
-      const res = await fetch(`/api/admin/winloss${modeQs(mode)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
-      return (await res.json()) as WinLossState;
+      return await sendJson<WinLossState>(`/api/admin/winloss${modeQs(mode)}`, patch, "Could not save", "PUT");
     },
     onSuccess: (data) => {
       qc.setQueryData([...KEY, mode], data);

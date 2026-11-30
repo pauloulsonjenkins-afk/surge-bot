@@ -1,15 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-
-export interface EnginePick {
-  id: number;
-  receivedAt: string;
-  bodySha256: string;
-  contentType: string | null;
-  signatureVerified: boolean;
-  body: string;
-}
+import type { EnginePick } from "@/server/engine-client";
 
 export function useRecentPicks(limit = 50) {
   return useQuery({

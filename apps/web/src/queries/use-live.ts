@@ -1,29 +1,18 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import type { LivePick, PublicPick, TradeLogPick } from "@/server/engine-client";
-import { getJson } from "./fetch-json";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { LivePick, PickDay, PublicPick, TradeLogPick } from "@/server/engine-client";
+import { ApiFetchError, getJson, sendJson } from "./fetch-json";
+import { usePersistedQuery } from "./persist";
 
 export type { LivePick, PublicPick, TradeLogPick };
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ApiFetchError } from "./fetch-json";
-import { usePersistedQuery } from "./persist";
-
-/** Amend one pick's result by hand (null puts back the alert's own result). */
+/** Marks a pick "didn't actually bet" (left out of stats and Win/Loss), or counts it again. */
 export function useSetPickExcluded() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { id: number; excluded: boolean }) => {
-      const res = await fetch("/api/admin/picks/exclude", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
+      await sendJson("/api/admin/picks/exclude", v, "Could not save");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-live-picks"] });
@@ -35,19 +24,12 @@ export function useSetPickExcluded() {
   });
 }
 
+/** Amend one pick's result by hand (null puts back the alert's own result). */
 export function useSetPickResult() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { id: number; result: "hit" | "miss" | null }) => {
-      const res = await fetch("/api/admin/picks/result", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
+      await sendJson("/api/admin/picks/result", v, "Could not save");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["live-picks"] });
@@ -85,15 +67,7 @@ export function useClearWaiting() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { id: number; cleared: boolean }) => {
-      const res = await fetch("/api/admin/picks/clear-waiting", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
+      await sendJson("/api/admin/picks/clear-waiting", v, "Could not save");
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["live-picks"] });
@@ -150,13 +124,6 @@ export function useAdminPicksWindow(window: ResultsWindow) {
   });
 }
 
-export interface PickDay {
-  date: string;
-  picks: number;
-  hits: number;
-  misses: number;
-}
-
 export function usePickDays() {
   return useQuery({
     queryKey: ["admin-pick-days"],
@@ -179,11 +146,7 @@ export function useReviewResult() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { id: number; ok: boolean }) => {
-      const res = await fetch("/api/admin/picks/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
+      await sendJson("/api/admin/picks/review", v, "Could not save");
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["pick-discrepancies"] }),
   });
@@ -194,11 +157,7 @@ export function useSetManualBet() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { id: number; stake?: string; odds?: string; clear?: boolean }) => {
-      const res = await fetch("/api/admin/picks/manual-bet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
+      await sendJson("/api/admin/picks/manual-bet", v, "Could not save");
     },
     onSuccess: () => {
       for (const key of [["placements"], ["admin-strategies"], ["winloss"], ["hit-rate-stats"], ["performance"], ["reconcile"]]) void qc.invalidateQueries({ queryKey: key });

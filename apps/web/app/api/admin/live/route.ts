@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchLivePicks, toAdminPick, toTradeLogPick, type PickWindow } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 // Signed-in only. Used by the Results page, which needs a little more than the public view.
 export const runtime = "nodejs";
@@ -25,6 +26,6 @@ export async function GET(request: Request) {
     // ?lean=1: only what the Trade Log shows.
     return NextResponse.json({ picks: searchParams.get("lean") === "1" ? picks.map(toTradeLogPick) : picks.map(toAdminPick) });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

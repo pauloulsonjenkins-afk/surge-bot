@@ -13,8 +13,8 @@ import { useDialog } from "@/components/ui/ConfirmDialog";
 import { useSaveDirect } from "@/queries/use-direct";
 import type { DirectBetRow, DirectMode, DirectSettings, DirectStatus } from "@/server/engine-client";
 import { gbp } from "@/lib/format";
+import { ukDayTime as timeFmt } from "@/lib/uk-time";
 
-const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const money = (n: number) => gbp(n, false);
 
 const MODES: ReadonlyArray<{ value: DirectMode; label: string }> = [

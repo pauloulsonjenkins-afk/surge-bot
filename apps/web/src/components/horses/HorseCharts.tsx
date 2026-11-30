@@ -1,8 +1,12 @@
 "use client";
 
 import { useId } from "react";
-import { Area, Bar, BarChart, Cell, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ProfitGradients, profitGlow, profitSplit, profitStroke } from "@/components/charts/ProfitColours";
+import { Area, Bar, BarChart, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { GAIN, LOSS, ProfitGradients, profitGlow, profitSplit, profitStroke } from "@/components/charts/ProfitColours";
+import { barShape } from "@/components/charts/bar-shape";
+
+/** Green above £0, red below. */
+const profitBar = barShape<{ profit: number }>((d) => ({ fill: d.profit >= 0 ? GAIN : LOSS }));
 import { gbp } from "@/lib/format";
 import { RANK_COLOUR, RANK_LABEL, RANKS, type Point, type Summary } from "@/lib/horses";
 
@@ -106,11 +110,7 @@ export function CourseChart({ rows }: { rows: Array<{ label: string; summary: Su
               );
             }}
           />
-          <Bar dataKey="profit" radius={[4, 4, 4, 4]} isAnimationActive={false}>
-            {data.map((d) => (
-              <Cell key={d.label} fill={d.profit >= 0 ? "var(--hit)" : "var(--loss)"} />
-            ))}
-          </Bar>
+          <Bar dataKey="profit" radius={[4, 4, 4, 4]} isAnimationActive={false} shape={profitBar} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -141,11 +141,7 @@ export function PeriodProfitChart({ points }: { points: Point[] }) {
               />
             )}
           />
-          <Bar dataKey="profit" radius={[4, 4, 4, 4]} isAnimationActive={false}>
-            {points.map((p) => (
-              <Cell key={p.key} fill={p.profit >= 0 ? "var(--hit)" : "var(--loss)"} />
-            ))}
-          </Bar>
+          <Bar dataKey="profit" radius={[4, 4, 4, 4]} isAnimationActive={false} shape={profitBar} />
         </BarChart>
       </ResponsiveContainer>
     </div>

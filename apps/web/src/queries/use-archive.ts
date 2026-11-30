@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ArchiveState } from "@/server/engine-client";
-import { getJson } from "./fetch-json";
+import { getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 
 export type { ArchiveState };
@@ -39,10 +39,7 @@ export function useSetArchive() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { label: string; archived: boolean; note?: string }) => {
-      const res = await fetch("/api/admin/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(body.error ?? "Couldn't change the archive.");
-      return body;
+      return await sendJson("/api/admin/archive", v, "Couldn't change the archive");
     },
     onSuccess: () => void qc.invalidateQueries(),
   });

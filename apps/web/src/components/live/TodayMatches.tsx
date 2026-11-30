@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useSchedule } from "@/queries/use-schedule";
 import { countTodayMatches } from "@/lib/today-matches";
+import { ukClock as ukTime } from "@/lib/uk-time";
 
-const ukTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 
 /**
  * The top of Live (owner, 8 Nov 2026): matches in play now and still to kick off today, across the leagues GoalBrew can

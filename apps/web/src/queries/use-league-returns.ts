@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getJson } from "./fetch-json";
+import { getJson, sendJson } from "./fetch-json";
 import type { LeagueReturnsReport, LeagueTally } from "@/server/engine-client";
 
 export type { LeagueReturnsReport, LeagueTally };
@@ -21,9 +21,7 @@ export function useSetLeagueBlock() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: { strategy: string; leagueKey: string; league: string; blocked: boolean }) => {
-      const res = await fetch("/api/admin/leagues/block", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const out = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(out.error ?? "Couldn't change that.");
+      await sendJson("/api/admin/leagues/block", body, "Couldn't change that");
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["league-returns"] });

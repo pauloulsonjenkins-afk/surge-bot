@@ -8,7 +8,7 @@ import { gbp, signedPct } from "@/lib/format";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { againstBreakeven, rangeText, roiRangeText, roiText, VERDICT_LABEL, VERDICT_TONE } from "@/lib/hit-rate";
 import { strategyKey, useSaveStrategyName, useStrategyNames } from "@/queries/use-strategy-names";
-import { ukMidnightIso } from "@/lib/uk-time";
+import { ukMidnightIso, ukDayMonth as dayMonth } from "@/lib/uk-time";
 import dynamic from "next/dynamic";
 
 // The chart library is about a tenth of the app's code: loaded only when an equity curve is opened, not with the page.
@@ -21,7 +21,6 @@ export const EquityCurve = dynamic(() => import("@/components/admin/EquityCurve"
 export const INACTIVE_DAYS = 14;
 
 export const lastSeen = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const dayMonth = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
 
 type FormKind = "recent" | "week";
 

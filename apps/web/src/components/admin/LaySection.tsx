@@ -11,13 +11,12 @@ import { GoldenBadge } from "@/components/ui/SegmentLabel";
 import type { LayGroupInfo } from "@/server/engine-client";
 import { ClashSummary } from "@/components/admin/ClashSummary";
 import { BetSettings, LiveSimSwitch, type SendingStrategy } from "@/components/admin/StrategyBetting";
-import { gbp, units as formatUnits } from "@/lib/format";
+import { gbp, signedPct as pct, units as formatUnits } from "@/lib/format";
 
 /** The markets that are LAY bets: GoalBrew's own lay groups, and InPlayGuru's Away Win Lay. */
 const LAY_MARKETS = new Set(["NEXT_GOAL_LAY", "HOME_WIN_LAY", "AWAY_WIN_LAY"]);
 export const isLayRow = (r: { market: string | null }) => LAY_MARKETS.has(r.market ?? "");
 
-const pct = (n: number | null | undefined) => (n == null ? "–" : `${n > 0 ? "+" : ""}${Math.round(n * 1000) / 10}%`);
 const tone = (n: number | null | undefined) => (n == null ? "text-ink-muted" : n >= 0 ? "text-hit" : "text-destructive");
 const splitUnits = (r: StrategyReturn) => (r.units !== undefined ? formatUnits(r.units) : pct(r.roi));
 

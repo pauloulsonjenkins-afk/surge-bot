@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiFetchError, getJson } from "./fetch-json";
+import { ApiFetchError, getJson, sendJson } from "./fetch-json";
 
 const KEY = ["admin-access"];
 
@@ -17,16 +17,7 @@ export function useSetPublicView() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (publicView: boolean): Promise<boolean> => {
-      const res = await fetch("/api/admin/access", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ publicView }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new ApiFetchError(body?.error ?? `Could not save (${res.status})`, res.status);
-      }
-      return ((await res.json()) as { publicView: boolean }).publicView;
+      return (await sendJson<{ publicView: boolean }>("/api/admin/access", { publicView }, "Could not save", "PUT")).publicView;
     },
     onSuccess: (value) => qc.setQueryData(KEY, value),
   });

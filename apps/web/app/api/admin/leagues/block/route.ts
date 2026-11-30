@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { setStrategyLeagueBlock } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,6 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await setStrategyLeagueBlock({ strategy: b.strategy, leagueKey: b.leagueKey, league: b.league, blocked: b.blocked }));
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Couldn't change that." }, { status: 502 });
+    return engineFailed(err, "Couldn't change that.");
   }
 }

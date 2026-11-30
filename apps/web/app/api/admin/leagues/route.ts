@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchAdminLeagues, updateAdminLeague, type LeaguePatch } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export async function GET() {
   try {
     return NextResponse.json({ leagues: await fetchAdminLeagues() });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 
@@ -34,6 +35,6 @@ export async function POST(request: Request) {
     await updateAdminLeague(key, patch);
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

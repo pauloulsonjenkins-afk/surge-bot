@@ -1,10 +1,10 @@
 "use client";
 
-import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { gbp } from "@/lib/format";
+import { barShape } from "@/components/charts/bar-shape";
+import { GAIN, LOSS } from "@/components/charts/ProfitColours";
 
-const GAIN = "var(--hit)";
-const LOSS = "var(--loss)";
 
 interface DailyBar {
   /** UK calendar date, YYYY-MM-DD. */
@@ -18,6 +18,9 @@ const shortFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "shor
 const longFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 /** "2026-09-04" -> "Sep 4" style label (the date is a plain calendar date, so no time zone shifts it). */
+/** Each day green above £0, red below. */
+const dayBar = barShape<{ pnl: number }>((d) => ({ fill: d.pnl >= 0 ? GAIN : LOSS }));
+
 function label(date: string, fmt: Intl.DateTimeFormat): string {
   return fmt.format(new Date(`${date}T12:00:00Z`));
 }
@@ -97,11 +100,7 @@ export function DailyPnlChart({ days }: { days: DailyBar[] }) {
             />
             <ReferenceLine y={0} stroke="var(--ink-muted)" strokeOpacity={0.5} />
             <Tooltip cursor={{ fill: "var(--surface-2)" }} content={(p) => <DayTooltip active={p.active} payload={p.payload as never} />} />
-            <Bar dataKey="pnl" radius={[4, 4, 4, 4]} maxBarSize={18} isAnimationActive={false}>
-              {data.map((d) => (
-                <Cell key={d.date} fill={d.pnl >= 0 ? GAIN : LOSS} />
-              ))}
-            </Bar>
+            <Bar dataKey="pnl" radius={[4, 4, 4, 4]} maxBarSize={18} isAnimationActive={false} shape={dayBar} />
           </BarChart>
         </ResponsiveContainer>
       </div>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { fetchGolden, goldenAction, type LeagueFilter } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 import { liveSlices } from "@/lib/strategy-summary";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     if (new URL(request.url).searchParams.get("view") === "live") return NextResponse.json({ slices: liveSlices(report.slices) });
     return NextResponse.json(report);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 

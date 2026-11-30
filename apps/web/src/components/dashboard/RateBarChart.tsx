@@ -1,8 +1,9 @@
 "use client";
 
-import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { HitRateRow } from "@/queries/use-stats";
 import { EmptyState } from "./EmptyState";
+import { barShape } from "@/components/charts/bar-shape";
 
 /** Bars drawn faded until a row has this many settled picks, so a 100% from two picks doesn't look solid. */
 const SOLID_FROM = 10;
@@ -19,6 +20,9 @@ interface Datum {
 }
 
 /** "68%" on the bar, or nothing when the row has no settled picks. A 0% bar has no length, so the label is what shows it. */
+/** Bars with too few settled picks to trust are faded. */
+const rateBar = barShape<{ settled: number }>((d) => ({ fill: "var(--chart)", fillOpacity: d.settled >= SOLID_FROM ? 1 : 0.4 }));
+
 function pctLabel(v: unknown): string {
   return typeof v === "number" ? `${Math.round(v)}%` : "";
 }
@@ -97,10 +101,7 @@ export function RateBarChart({
                 axisLine={false}
               />
               <Tooltip cursor={{ fill: "var(--surface-2)" }} content={(props) => <RateTooltip active={props.active} payload={props.payload} />} />
-              <Bar isAnimationActive={false} dataKey="value" radius={[0, 4, 4, 0]} barSize={16}>
-                {data.map((d) => (
-                  <Cell key={d.label} fill="var(--chart)" fillOpacity={d.settled >= SOLID_FROM ? 1 : 0.4} />
-                ))}
+              <Bar isAnimationActive={false} dataKey="value" radius={[0, 4, 4, 0]} barSize={16} shape={rateBar}>
                 <LabelList dataKey="value" position="right" formatter={pctLabel} fill="var(--ink)" fontSize={12} />
               </Bar>
             </BarChart>
@@ -116,10 +117,7 @@ export function RateBarChart({
                 axisLine={false}
               />
               <Tooltip cursor={{ fill: "var(--surface-2)" }} content={(props) => <RateTooltip active={props.active} payload={props.payload} />} />
-              <Bar isAnimationActive={false} dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={30}>
-                {data.map((d) => (
-                  <Cell key={d.label} fill="var(--chart)" fillOpacity={d.settled >= SOLID_FROM ? 1 : 0.4} />
-                ))}
+              <Bar isAnimationActive={false} dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={30} shape={rateBar}>
                 <LabelList dataKey="value" position="top" formatter={pctLabel} fill="var(--ink)" fontSize={12} />
               </Bar>
             </BarChart>

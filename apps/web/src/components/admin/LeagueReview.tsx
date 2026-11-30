@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { useShowMore } from "@/components/ui/ShowMore";
 import type { AdminLeagueRow, LeaguePatch } from "@/queries/use-leagues";
+import { ukDayTime as whenFmt } from "@/lib/uk-time";
 
 /**
  * Keeping the alerts you receive to leagues you can actually bet on. Three steps, top of the Leagues page:
@@ -17,7 +18,6 @@ import type { AdminLeagueRow, LeaguePatch } from "@/queries/use-leagues";
 /** Alerts not on Betfair before a league is flagged for review. */
 const REVIEW_AFTER = 10;
 
-const whenFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 type Change = (key: string, patch: LeaguePatch) => void;
 

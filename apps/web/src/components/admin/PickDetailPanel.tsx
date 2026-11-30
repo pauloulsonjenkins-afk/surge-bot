@@ -3,8 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { getJson } from "@/queries/fetch-json";
 import type { PickDetail } from "@/server/engine-client";
+import { ukClockSeconds as time } from "@/lib/uk-time";
 
-const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const t = (iso: string | null) => (iso ? time.format(new Date(iso)) : null);
 const secsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 1000)) : null);
 

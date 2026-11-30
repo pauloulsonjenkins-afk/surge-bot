@@ -1,6 +1,6 @@
 /**
- * Small in-memory rate limiter for the sign-in and sign-up routes. It resets when the site restarts,
- * which is fine for a small private site. Same idea as the admin login's throttle.
+ * Small in-memory rate limiter for the routes opened by their own key (the widget and the horse import). It resets
+ * when the site restarts, which is fine for a small private site. The admin sign-in has its own, stricter throttle.
  */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -17,7 +17,10 @@ export function overLimit(key: string, max: number, windowMs: number): boolean {
   return entry.count > max;
 }
 
-/** DigitalOcean's edge sets DO-Connecting-IP; otherwise the LAST X-Forwarded-For entry (the one the proxy added). */
+/**
+ * The caller's address. DigitalOcean's edge sets DO-Connecting-IP; otherwise the LAST X-Forwarded-For entry, the one
+ * the proxy added (the first entries are whatever the client chose to send, so they can't be trusted).
+ */
 export function clientIp(req: Request): string {
   const direct = req.headers.get("do-connecting-ip")?.trim();
   if (direct) return direct;

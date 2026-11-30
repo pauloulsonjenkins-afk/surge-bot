@@ -6,6 +6,7 @@ import {
   checkPassword,
   createSessionToken,
 } from "@/server/auth";
+import { clientIp } from "@/server/throttle";
 
 // Small in-memory throttle so a script can't hammer the login route. Resets on deploy/restart,
 // which is fine for a solo-admin gate.
@@ -18,18 +19,6 @@ const WINDOW_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
 const MAX_ATTEMPTS_ALL = 300;
 let all = { count: 0, resetAt: 0 };
-
-/**
- * The caller's address. DigitalOcean's edge sets DO-Connecting-IP; otherwise the LAST
- * X-Forwarded-For entry, which is the one the proxy added. The first entries are whatever the
- * client chose to send, so they can't be trusted.
- */
-function clientIp(req: NextRequest): string {
-  const direct = req.headers.get("do-connecting-ip")?.trim();
-  if (direct) return direct;
-  const hops = (req.headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
-  return hops[hops.length - 1] ?? "unknown";
-}
 
 function throttled(ip: string): boolean {
   const now = Date.now();

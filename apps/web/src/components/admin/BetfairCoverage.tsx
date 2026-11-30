@@ -4,9 +4,8 @@ import { useMemo, useState } from "react";
 import { Card, Segmented } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useCheckCoverage, useCoverage, useSetLeagueOverride, type CoverageReport, type CoverageResult } from "@/queries/use-leagues";
+import { ukDayTime as whenFmt, ukDayMonth as dayFmt } from "@/lib/uk-time";
 
-const whenFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
 
 type Filter = "not" | "maybe" | "on";
 const BADGE: Record<Filter, { label: string; cls: string }> = {

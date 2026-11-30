@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { LayReport } from "@/server/engine-client";
-import { getJson } from "./fetch-json";
+import { getJson, sendJson } from "./fetch-json";
 
 export type {  LayIdea, LayReport } from "@/server/engine-client";
 
@@ -21,10 +21,7 @@ export function useLayGroupAction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: Record<string, unknown>) => {
-      const res = await fetch("/api/admin/lay-groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const data = (await res.json().catch(() => ({}))) as LayReport & { error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Couldn't do that.");
-      return data;
+      return await sendJson<LayReport>("/api/admin/lay-groups", body, "Couldn't do that");
     },
     onSuccess: (data) => {
       qc.setQueryData(["lay-groups"], data);

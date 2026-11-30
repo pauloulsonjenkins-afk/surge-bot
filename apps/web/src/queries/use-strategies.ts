@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import type { AdminStrategies, AdminStrategy, PickMode, RemoveStrategyResult, StrategyEquity, StrategyReturn, StrategyWeeksReport } from "@/server/engine-client";
-import { ApiFetchError, getJson } from "./fetch-json";
+import { ApiFetchError, getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 import type { StrategySummary } from "@/lib/strategy-summary";
 
@@ -62,12 +62,7 @@ export function useMergeStrategy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { from: string; into: string | null }): Promise<void> => {
-      const res = await fetch("/api/admin/strategies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) await failure(res, "Could not merge");
+      await sendJson("/api/admin/strategies", v, "Could not merge");
     },
     onSuccess: () => refreshEverything(qc),
   });
@@ -77,13 +72,7 @@ export function useDeleteStrategy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { label: string; ignoreFuture: boolean; includeSent?: boolean }): Promise<RemoveStrategyResult> => {
-      const res = await fetch("/api/admin/strategies/remove", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) await failure(res, "Could not delete");
-      return (await res.json()) as RemoveStrategyResult;
+      return await sendJson<RemoveStrategyResult>("/api/admin/strategies/remove", v, "Could not delete");
     },
     onSuccess: () => refreshEverything(qc),
   });
@@ -94,12 +83,7 @@ export function useIgnoreStrategy() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { label: string; ignored: boolean }): Promise<void> => {
-      const res = await fetch("/api/admin/strategies/ignore", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(v),
-      });
-      if (!res.ok) await failure(res, "Could not save");
+      await sendJson("/api/admin/strategies/ignore", v, "Could not save");
     },
     onSuccess: () => refreshEverything(qc),
   });

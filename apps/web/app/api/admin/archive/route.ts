@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchArchive, fetchArchivedKeys, setArchive } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
     if (new URL(request.url).searchParams.get("keys") === "1") return NextResponse.json({ keys: await fetchArchivedKeys() });
     return NextResponse.json(await fetchArchive());
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Couldn't load the archive." }, { status: 502 });
+    return engineFailed(err, "Couldn't load the archive.");
   }
 }
 
@@ -24,6 +25,6 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await setArchive(body.label, body.archived, typeof body.note === "string" ? body.note : undefined));
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Couldn't change the archive." }, { status: 502 });
+    return engineFailed(err, "Couldn't change the archive.");
   }
 }

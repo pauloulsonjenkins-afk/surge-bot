@@ -10,9 +10,9 @@ import { getJson } from "@/queries/fetch-json";
 import type { SentNotification } from "@/server/engine-client";
 import { tidyText } from "@/lib/format";
 import { NotificationsCard } from "@/components/admin/NotificationsCard";
+import { ukClock as time } from "@/lib/uk-time";
 
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
-const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 
 /** The kinds worth filtering by, from each notification's title. */
 const KINDS: Array<{ value: string; label: string; test: (n: SentNotification) => boolean }> = [

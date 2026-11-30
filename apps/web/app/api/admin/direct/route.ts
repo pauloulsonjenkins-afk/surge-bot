@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchDirect, saveDirect, type DirectSettings } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 // Admin only. Direct betting: GoalBrew placing bets on Betfair itself (engine: betfair/direct.ts).
 export const runtime = "nodejs";
@@ -11,7 +12,7 @@ export async function GET() {
   try {
     return NextResponse.json(await fetchDirect());
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
 

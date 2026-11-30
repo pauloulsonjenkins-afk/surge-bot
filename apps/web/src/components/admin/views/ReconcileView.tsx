@@ -9,10 +9,9 @@ import { useAcknowledgeBets, useAddMatchName, useImportBetHistory, useReconcile,
 import { useDialog } from "@/components/ui/ConfirmDialog";
 import { useStrategyNames } from "@/queries/use-strategy-names";
 import { useUiStore } from "@/state/ui.store";
+import { ukDayTime as whenFmt, ukClockSeconds as timeFmt } from "@/lib/uk-time";
 
-const whenFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const when = (iso: string) => whenFmt.format(new Date(iso));
-const timeFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function pct(n: number | null, signed = false): string {
   if (n === null) return "–";

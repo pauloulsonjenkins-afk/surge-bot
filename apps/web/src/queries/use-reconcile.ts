@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BetfairLinkStatus, BetImportSummary, Placement, ReconcileReport } from "@/server/engine-client";
-import { ApiFetchError, getJson } from "./fetch-json";
+import { ApiFetchError, getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 
 export type { BetfairLinkStatus, BetImportSummary, Placement, ReconcileReport };
@@ -34,10 +34,7 @@ export function useAddMatchName() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { from: string; to: string }): Promise<{ line: string; linked: number }> => {
-      const res = await fetch("/api/admin/betfair/match-name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiFetchError(body?.error ?? `Couldn't add it (${res.status})`, res.status);
-      return body as { line: string; linked: number };
+      return await sendJson<{ line: string; linked: number }>("/api/admin/betfair/match-name", v, "Couldn't add it");
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: KEY });
@@ -51,10 +48,7 @@ export function useAcknowledgeBets() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { betIds: string[]; acknowledged: boolean }): Promise<{ changed: number }> => {
-      const res = await fetch("/api/admin/betfair/acknowledge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiFetchError(body?.error ?? `Couldn't save (${res.status})`, res.status);
-      return body as { changed: number };
+      return await sendJson<{ changed: number }>("/api/admin/betfair/acknowledge", v, "Couldn't save");
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
@@ -64,10 +58,7 @@ export function useImportBetHistory() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: { csv: string; source: string; timeZone: string | null }): Promise<BetImportSummary> => {
-      const res = await fetch("/api/admin/betfair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiFetchError(body?.error ?? `Import failed (${res.status})`, res.status);
-      return body as BetImportSummary;
+      return await sendJson<BetImportSummary>("/api/admin/betfair", v, "Import failed");
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
   });

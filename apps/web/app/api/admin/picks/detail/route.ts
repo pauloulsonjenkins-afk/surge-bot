@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fetchPickDetail } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
+import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,6 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await fetchPickDetail(id));
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }

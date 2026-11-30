@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AGENT_KEY_HEADER, agentKeyValid } from "@/server/agent-key";
 import { fetchAdminStrategies, fetchAgentDates, fetchLeagueForm, fetchLivePicks, fetchToday, fetchWinLoss, parsePickMode, toTradeLogPick } from "@/server/engine-client";
+import { engineFailed } from "@/server/public-error";
 
 /**
  * Read-only figures for the AI agents (see src/server/agent-key.ts). GET only: Next answers 405 to any other method,
@@ -48,6 +49,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ view: strin
   try {
     return NextResponse.json(await read(view as View, new URL(request.url).searchParams), { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "unknown_error" }, { status: 502 });
+    return engineFailed(err);
   }
 }
