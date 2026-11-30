@@ -123,8 +123,16 @@ All are environment variables in DigitalOcean, set and changed only by the owner
 | `SPACES_*` | engine | the backup Space and its keys | DigitalOcean → API → Spaces keys |
 | `BETFAIR_*` | engine | Betfair access | see `apps/ENGINE_SERVICE.md` and the admin Betfair page |
 | `API_FOOTBALL_KEY` | engine | fixtures and league history (free tier: 100 calls a day) | api-football dashboard |
-| `ANTHROPIC_API_KEY` | engine | the optional per-alert second opinion | console.anthropic.com; removing it switches that feature off |
+| `TIPS_*` | engine | the daily horse tips sign-in and page | the tips site |
+| `HORSE_IMPORT_KEY` | site | the horse bets import | set a new value, redeploy, update the import tool |
+| `WIDGET_KEY` | site | the phone widget's read key | set a new value, redeploy, update the widget |
+| `REPORT_WORKER` | engine | `1` = the report worker (section 7); needed | leave as `1` |
 | VAPID keys | engine | phone notifications | changing them means re-subscribing each phone |
+
+No code reads these any more (deploy review, 30 Nov 2026), so they can be deleted in DigitalOcean: on the engine
+`STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`, `BET_FEED_TOKEN`, `ANTHROPIC_API_KEY`; on the site
+`TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `BET_FEED_TOKEN`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`,
+`ADMIN_EMAILS`.
 
 ## 9. Where things are written down
 

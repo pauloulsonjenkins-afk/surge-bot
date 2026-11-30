@@ -32,9 +32,6 @@ import { startDailyTips } from "./daily-tips";
 import { notifyAdvice } from "./strategy-advice";
 import { notifyLeagueMilestones } from "./league-returns";
 import { refreshLeagueFormOffThread } from "./league-form";
-import { startEdge } from "../edge/edge";
-import { priceEdgeNow, startEdgePrices } from "../edge/edge-prices";
-import { startValueSettling } from "../edge/value-strategy";
 import { startAutoArchive } from "./archive";
 import { startGoalTimes } from "../fixtures/goal-times";
 import { logHorseResults } from "./horse-results";
@@ -44,7 +41,6 @@ import { maybeAutoAdjust } from "./auto-adjust";
 import { autoWatchGoldenFindsOffThread, loadCustomSegments, monitorGoldenBets } from "./golden";
 import { autoWatchLayIdeasOffThread } from "./lay-finder";
 import { notifyBetResults } from "./bet-result-notify";
-import { maybeSendDripReport } from "./drip-shadow-report";
 import { monitorLayBadges } from "./lay-badges";
 
 async function main(): Promise<void> {
@@ -144,12 +140,9 @@ async function main(): Promise<void> {
     log.error(`Could not re-check stored results: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  if (!env.signingSecret) {
-    log.warn(
-      "INPLAYGURU_SIGNING_SECRET is not set: webhooks are protected by the URL token only. " +
-        "Add the signing secret once InPlayGuru provides it.",
-    );
-  }
+  // Information, not a fault: with no signing secret from InPlayGuru, the secret URL token is the check
+  // (it was a warning on every deploy, 30 Nov 2026).
+  if (!env.signingSecret) log.info("InPlayGuru webhooks are checked by their secret URL token (no signing secret is set).");
 
   // Today and Strategies are the two most-viewed, heaviest pages (Today polls every 15s): worked out here, between
   // requests, so an admin's view is (almost) always a cache hit instead of holding up this one thread while they wait
@@ -261,10 +254,6 @@ async function main(): Promise<void> {
   const betResults = setInterval(() => void notifyBetResults(db).catch((err) => log.warn(`Bet result notifications failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
   betResults.unref();
 
-  // The drip shadow test's one report, on 15 Nov 2026 (server/drip-shadow-report.ts).
-  const dripReport = setInterval(() => void maybeSendDripReport(db).catch((err) => log.warn(`Drip shadow report failed: ${err instanceof Error ? err.message : String(err)}`)), 10 * 60_000);
-  dripReport.unref();
-
   // Today's profit so far as a push notification at 06:50, 14:00, 17:00 and 21:30 UK time.
   startDailySummary(db);
   // The Sunday review at 19:00 UK: the week, and every current strategy suggestion.
@@ -280,12 +269,10 @@ async function main(): Promise<void> {
   startHistoryRefresh();
   // The day's horse tips, fetched at a random time between 10:00 and 14:00 UK (needs the TIPS_* settings).
   startDailyTips(db);
-  // Edge: pre-match insight cards for members, worked out from past results a few times a day (read-only for betting).
-  startEdge(db, () => void priceEdgeNow(db));
-  // ...and the Betfair price of each card's bets in the next 24 hours, every two hours (read-only).
-  startEdgePrices(db);
-  // Best Value Cuppa (Sim only): settles its picks from Betfair's results.
-  startValueSettling(db);
+  // Not started any more (30 Nov 2026 deploy review): the Edge cards (edge/edge.ts), their Betfair prices every two
+  // hours (edge/edge-prices.ts) and Best Value Cuppa's settling (edge/value-strategy.ts). No page shows the cards since
+  // the members' area went, Best Value Cuppa is archived and makes no new picks, so they only cost memory and Betfair
+  // calls. The code stays, tested, should they come back.
   // Old strategies move to the Archive by themselves (server/archive.ts).
   startAutoArchive(db);
 

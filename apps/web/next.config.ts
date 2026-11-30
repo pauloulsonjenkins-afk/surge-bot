@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 /**
@@ -17,6 +18,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // Don't advertise the framework in every response.
   poweredByHeader: false,
+  // The site is its own package (its own package-lock.json); the engine's lockfile one folder up made Next guess the
+  // wrong root and warn on every deploy (30 Nov 2026).
+  turbopack: { root: path.resolve(__dirname) },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
