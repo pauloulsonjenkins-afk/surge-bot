@@ -185,6 +185,10 @@ export const FEATURES = {
   redCard: { group: "cards", label: "a red card", test: (f: AlertFacts) => !!f.stats["Red Cards"] && f.stats["Red Cards"][0] + f.stats["Red Cards"][1] > 0 },
   xgHigh: { group: "xg", label: "xG 1.5+ in total", test: (f: AlertFacts) => !!f.stats["xG"] && f.stats["xG"][0] + f.stats["xG"][1] >= 1.5 },
   xgLow: { group: "xg", label: "xG under 0.8 in total", test: (f: AlertFacts) => !!f.stats["xG"] && f.stats["xG"][0] + f.stats["xG"][1] < 0.8 },
+  // The home side 0.3+ ahead on xG (owner, 30 Nov 2026, from a GoalSignal recipe: back the home side at 0-0 before 70' at
+  // 1.35-2.19 with a home xG lead of 0.3+). Matched odds home, which backs the home side at 0-0, returned -4.4% over 2,616
+  // picks, but +5.4% over the 94 with this lead (63% won at 1.72); -2.4% without it. Tried by the finder like any feature.
+  homeXgLead: { group: "xgLead", label: "home 0.3+ ahead on xG", test: (f: AlertFacts) => !!f.stats["xG"] && f.stats["xG"][0] - f.stats["xG"][1] >= 0.3 },
   // The UK time the alert fired (owner, 28 Nov 2026). Next-goal picks at 45-59' made +7.2% per £1 from 16:00 (796 picks,
   // profitable in 7 of 9 weeks; the real Betfair bets +17% over 189) and lost 8.0% before 16:00 (674, losing in 8 of 9 weeks),
   // in Europe and the Americas alike. Found by searching the whole record, so the finder tests it like any other feature.

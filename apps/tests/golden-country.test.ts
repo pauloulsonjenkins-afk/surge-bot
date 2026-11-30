@@ -63,3 +63,12 @@ test("the 28 Oct 2026 review's rules: before 60' / 70', 0-2 goals, priced under 
   for (const f of ["before60", "before70", "goals02", "priceUnder150", "price210plus"] as const) assert.ok("manual" in FEATURES[f], `${f} is manual`);
   assert.equal(ruleTest(["before70", "goals02"])(at(65, 1, 1, 1.6)), true, "Blistering's slice");
 });
+
+test("home 0.3+ ahead on xG: the GoalSignal home-favourite recipe's condition, tried by the finder", () => {
+  const at = (home: number, away: number) => ({ ...facts("England"), stats: { xG: [home, away] as [number, number] } });
+  assert.equal(FEATURES.homeXgLead.test(at(0.9, 0.6)), true, "0.3 ahead");
+  assert.equal(FEATURES.homeXgLead.test(at(0.8, 0.6)), false, "0.2 ahead");
+  assert.equal(FEATURES.homeXgLead.test(at(0.2, 0.9)), false, "behind");
+  assert.equal(FEATURES.homeXgLead.test(facts("England")), false, "no xG in the alert: not in");
+  assert.ok(!("manual" in FEATURES.homeXgLead) && !("placeOnly" in FEATURES.homeXgLead), "the finder tries it");
+});
