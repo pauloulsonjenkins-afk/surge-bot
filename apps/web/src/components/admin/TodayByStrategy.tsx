@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Card, Segmented } from "@/components/ui/Card";
-import { useAdminStrategies, type AdminStrategy, type StrategyReturn } from "@/queries/use-strategies";
+import { useStrategiesToday } from "@/queries/use-strategies";
+import type { DayMoney, StrategyToday } from "@/lib/strategy-summary";
 import { useStrategyNames } from "@/queries/use-strategy-names";
 import { useIsArchived } from "@/queries/use-archive";
 import { gbp, signedPct, toneOf } from "@/lib/format";
@@ -20,9 +21,9 @@ const DAY_MIN = 5;
  * Whether a Sim strategy's good day is worth acting on. One day is mostly luck, so a good day only earns "worth a look"
  * when its longer Sim record (since its rules last changed) is also making money over 50+ picks.
  */
-function verdict(r: AdminStrategy, day: StrategyReturn): { kind: "look" | "wait" | null; text: string } {
+function verdict(r: StrategyToday, day: DayMoney): { kind: "look" | "wait" | null; text: string } {
   if (r.sendingOn || day.counted < DAY_MIN || day.profit <= 0) return { kind: null, text: "" };
-  const sim = r.returns?.sim;
+  const sim = r.sim;
   if (sim && sim.counted >= RECORD_MIN && sim.roi !== null && sim.roi > 0)
     return { kind: "look", text: `Good day, and ${signedPct(sim.roi)} per £1 over ${sim.counted} trial picks: worth a look for real money.` };
   return {
@@ -37,7 +38,7 @@ function verdict(r: AdminStrategy, day: StrategyReturn): { kind: "look" | "wait"
  * strategies having a good day that their longer record backs up are marked "worth a look for Live".
  */
 export function TodayByStrategy() {
-  const { data, error, isLoading } = useAdminStrategies();
+  const { data, error, isLoading } = useStrategiesToday();
   const names = useStrategyNames();
   const isArchived = useIsArchived();
   const [mode, setMode] = useState<Mode>("live");
@@ -46,7 +47,7 @@ export function TodayByStrategy() {
   const rows = (data?.strategies ?? [])
     .filter((r) => !isArchived(r.label))
     .map((r) => ({ r, day: r.today?.[mode] }))
-    .filter((x): x is { r: AdminStrategy; day: StrategyReturn } => !!x.day && x.day.settled > 0)
+    .filter((x): x is { r: StrategyToday; day: DayMoney } => !!x.day && x.day.settled > 0)
     .sort((a, b) => b.day.profit - a.day.profit);
   const total = rows.reduce((t, x) => ({ n: t.n + x.day.counted, won: t.won + (x.day.pricedHits ?? x.day.hits ?? 0), staked: t.staked + x.day.staked, profit: t.profit + x.day.profit }), {
     n: 0,

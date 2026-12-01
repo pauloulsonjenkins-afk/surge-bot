@@ -1,8 +1,8 @@
-/** The Strategies overview's trimmed data (src/lib/strategy-summary.ts) keeps every figure the page uses. */
+/** The trimmed data the pages load (src/lib/strategy-summary.ts, toResultsPick) keeps every figure each page uses. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { liveSlices, summariseStrategy } from "../src/lib/strategy-summary";
-import type { AdminStrategy, GoldenSlice, StrategyReturn } from "../src/server/engine-client";
+import { goldenStatus, liveSlices, strategyToday, summariseStrategy } from "../src/lib/strategy-summary";
+import { toResultsPick, type AdminStrategy, type GoldenSlice, type LivePick, type StrategyReturn } from "../src/server/engine-client";
 
 const ret = (counted: number, profit: number, staked: number) => ({ counted, profit, staked, roi: profit / staked, verdict: "too early", hits: 1 }) as unknown as StrategyReturn;
 
@@ -32,4 +32,55 @@ test("only Golden slices betting real money are kept, on their own real bets whe
   assert.deepEqual(kept.map((s) => s.id), ["a", "c"]);
   assert.deepEqual(kept[0]!.own, { counted: 3, profit: 1.5, staked: 3 });
   assert.deepEqual(kept[1]!.own, { counted: 9, profit: 4, staked: 9 }, "no own bets yet: the slice's Live record");
+});
+
+test("Home's by-strategy-today keeps the day's figures and the longer Sim record, and nothing heavy", () => {
+  const day = { settled: 6, counted: 5, hits: 3, pricedHits: 3, staked: 10, profit: 4.2, roi: 0.42, verdict: "too early", worstDay: null };
+  const full = {
+    label: "OG 2 SHG",
+    sendingOn: false,
+    today: { live: { ...day, profit: 0 }, sim: day },
+    returns: { live: ret(20, -12.69, 30), sim: ret(60, 9, 70), all: ret(80, -3.69, 100) },
+    form: { recent: {} },
+  } as unknown as AdminStrategy;
+  const t = strategyToday(full);
+  assert.deepEqual(t.today?.sim, { settled: 6, counted: 5, hits: 3, pricedHits: 3, staked: 10, profit: 4.2, roi: 0.42 });
+  assert.deepEqual(t.sim, { counted: 60, roi: 9 / 70 });
+  assert.equal(t.sendingOn, false);
+  assert.equal("form" in t || "returns" in t, false);
+  assert.equal(strategyToday({ ...full, today: null, returns: null } as unknown as AdminStrategy).today, null, "no day yet: null, as before");
+});
+
+test("Golden's status view keeps each slice's stage and pick count, and the stage thresholds", () => {
+  const slice = { id: "a", strategyKey: "second pour", status: "candidate", slice: { live: ret(9, 4, 9), sim: ret(1, 1, 1), all: ret(57, 5, 10) }, rest: {}, label: "x" } as unknown as GoldenSlice;
+  const s = goldenStatus({ slices: [slice], candidateFrom: 50, trialFrom: 150 });
+  assert.deepEqual(s, { slices: [{ strategyKey: "second pour", id: "a", status: "candidate", counted: 57 }], candidateFrom: 50, trialFrom: 150 });
+});
+
+test("a Results pick keeps what the page shows and leaves out the match stats", () => {
+  const p = {
+    id: 7,
+    firstSeenAt: "2026-12-01T12:00:00Z",
+    strategy: "OG 2 SHG",
+    market: "OVER_0_5",
+    selection: "Over",
+    competition: "Serie A",
+    home: "A",
+    away: "B",
+    goalsHome: 1,
+    goalsAway: 0,
+    ftScore: "2-0",
+    result: "hit",
+    resultOverridden: false,
+    originalResult: "hit",
+    excluded: false,
+    similar: { n: 40 },
+    flags: [],
+    detail: { stats: { shots: [3, 1] }, positions: null, lastGoal: null, matched: null, strikeRate: null, result: "hit", alertResult: "miss", resultSource: "score" },
+  } as unknown as LivePick;
+  const r = toResultsPick(p);
+  assert.deepEqual(r.detail, { result: "hit", alertResult: "miss", resultSource: "score" });
+  assert.equal(r.originalResult, "hit");
+  assert.equal(r.goalsHome, 1);
+  assert.equal("similar" in r || "flags" in r, false);
 });

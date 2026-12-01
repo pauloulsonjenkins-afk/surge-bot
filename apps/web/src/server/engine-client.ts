@@ -285,6 +285,36 @@ export function toTradeLogPick(p: LivePick): TradeLogPick {
   };
 }
 
+/**
+ * What the Results page shows of a pick, and no more. A day of admin picks ran to about 0.5 MB (1 Dec 2026), mostly the
+ * match stats and similar-alert figures it never shows, re-sent every 15 seconds.
+ */
+export type ResultsPick = Pick<
+  LivePick,
+  "id" | "firstSeenAt" | "strategy" | "market" | "selection" | "competition" | "home" | "away" | "goalsHome" | "goalsAway" | "ftScore" | "result" | "resultOverridden" | "originalResult" | "excluded"
+> & { detail: Pick<NonNullable<LivePick["detail"]>, "result" | "alertResult" | "resultSource"> | null };
+
+export function toResultsPick(p: LivePick): ResultsPick {
+  return {
+    id: p.id,
+    firstSeenAt: p.firstSeenAt,
+    strategy: p.strategy,
+    market: p.market,
+    selection: p.selection,
+    competition: p.competition,
+    home: p.home,
+    away: p.away,
+    goalsHome: p.goalsHome,
+    goalsAway: p.goalsAway,
+    ftScore: p.ftScore,
+    result: p.result,
+    resultOverridden: p.resultOverridden,
+    originalResult: p.originalResult,
+    excluded: p.excluded,
+    detail: p.detail ? { result: p.detail.result, alertResult: p.detail.alertResult, resultSource: p.detail.resultSource } : null,
+  };
+}
+
 /** Which picks to fetch: the latest ones, the last N hours, or one UK day (YYYY-MM-DD). */
 export type PickWindow = { hours: number } | { date: string } | null;
 

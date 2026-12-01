@@ -16,6 +16,7 @@ export function useDashboardWinLoss(mode: PickMode = "all") {
       getJson<WinLossState>(`/api/admin/winloss${mode === "all" ? "" : `?mode=${mode}`}`, "the win/loss figures", signal),
     retry: false, // a signed-out visitor is refused once, not three times
     staleTime: 0,
-    refetchInterval: 30_000,
+    // The same query as Profit's (use-winloss.ts), at the same once a minute.
+    refetchInterval: 60_000,
   });
 }

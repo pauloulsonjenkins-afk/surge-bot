@@ -7,7 +7,7 @@ import { RawAlerts } from "@/components/admin/RawAlerts";
 import { QueryError } from "@/components/ui/QueryError";
 import { useDialog } from "@/components/ui/ConfirmDialog";
 import { betText } from "@/lib/markets";
-import { usePickDays, useAdminPicksWindow, useDiscrepancies, useReviewResult, useSetPickExcluded, useSetPickResult, type LivePick, type ResultsWindow } from "@/queries/use-live";
+import { usePickDays, useAdminPicksWindow, useDiscrepancies, useReviewResult, useSetPickExcluded, useSetPickResult, type ResultsPick, type ResultsWindow } from "@/queries/use-live";
 import { useStrategyNames } from "@/queries/use-strategy-names";
 import { useShowMore } from "@/components/ui/ShowMore";
 import { useHydrated } from "@/queries/use-me";
@@ -27,7 +27,7 @@ function dayLabel(date: string): string {
   return dayFmt.format(new Date(`${date}T12:00:00Z`));
 }
 
-function ResultChip({ pick }: { pick: LivePick }) {
+function ResultChip({ pick }: { pick: ResultsPick }) {
   if (pick.result === "hit") return <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-hit">Hit</span>;
   if (pick.result === "miss") return <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-loss">Miss</span>;
   return <span className="rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-muted">No result yet</span>;
@@ -43,12 +43,12 @@ function PickCard({
   onKeep,
   busyKeep = false,
 }: {
-  p: LivePick;
-  onChange: (p: LivePick, result: "hit" | "miss" | null) => void;
-  onToggleExcluded: (p: LivePick) => void;
+  p: ResultsPick;
+  onChange: (p: ResultsPick, result: "hit" | "miss" | null) => void;
+  onToggleExcluded: (p: ResultsPick) => void;
   busyResult: boolean;
   busyExcluded: boolean;
-  onKeep?: (p: LivePick) => void;
+  onKeep?: (p: ResultsPick) => void;
   busyKeep?: boolean;
 }) {
   const strategyNames = useStrategyNames();
@@ -151,7 +151,7 @@ function PickCard({
  * Picks whose final score gave a different result from the alert's own Hit/Miss tick, from any date. They stay pinned
  * here until they're dealt with: amended, removed, or accepted with "Keep the score's result".
  */
-function NeedsReview({ onChange, onToggleExcluded, busyResult, busyExcluded }: { onChange: (p: LivePick, r: "hit" | "miss" | null) => void; onToggleExcluded: (p: LivePick) => void; busyResult: boolean; busyExcluded: boolean }) {
+function NeedsReview({ onChange, onToggleExcluded, busyResult, busyExcluded }: { onChange: (p: ResultsPick, r: "hit" | "miss" | null) => void; onToggleExcluded: (p: ResultsPick) => void; busyResult: boolean; busyExcluded: boolean }) {
   const { data } = useDiscrepancies();
   const review = useReviewResult();
   if (!data || data.length === 0) return null;
@@ -194,7 +194,7 @@ function SettledPicks() {
   const setExcluded = useSetPickExcluded();
   const dialog = useDialog();
 
-  async function change(pick: LivePick, result: "hit" | "miss" | null) {
+  async function change(pick: ResultsPick, result: "hit" | "miss" | null) {
     const ok = await dialog.confirm({
       title: result === null ? "Put back the alert’s own result?" : `Set this result to ${result === "hit" ? "Hit" : "Miss"}?`,
       confirmLabel: result === null ? "Put back the alert’s result" : `Mark as ${result === "hit" ? "Hit" : "Miss"}`,
@@ -204,7 +204,7 @@ function SettledPicks() {
     if (ok) setResult.mutate({ id: pick.id, result });
   }
 
-  async function toggleExcluded(pick: LivePick) {
+  async function toggleExcluded(pick: ResultsPick) {
     const ok = await dialog.confirm(
       pick.excluded
         ? {

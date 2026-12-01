@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchLivePicks, toAdminPick, toTradeLogPick, type PickWindow } from "@/server/engine-client";
+import { fetchLivePicks, toAdminPick, toResultsPick, toTradeLogPick, type PickWindow } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 import { engineFailed } from "@/server/public-error";
 
@@ -23,8 +23,10 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(Math.floor(limitParam), max) : window ? 1000 : 50;
   try {
     const picks = await fetchLivePicks(limit, window);
-    // ?lean=1: only what the Trade Log shows.
-    return NextResponse.json({ picks: searchParams.get("lean") === "1" ? picks.map(toTradeLogPick) : picks.map(toAdminPick) });
+    // ?lean=1: only what the Trade Log shows; ?view=results: only what the Results page shows.
+    if (searchParams.get("lean") === "1") return NextResponse.json({ picks: picks.map(toTradeLogPick) });
+    if (searchParams.get("view") === "results") return NextResponse.json({ picks: picks.map(toResultsPick) });
+    return NextResponse.json({ picks: picks.map(toAdminPick) });
   } catch (err) {
     return engineFailed(err);
   }

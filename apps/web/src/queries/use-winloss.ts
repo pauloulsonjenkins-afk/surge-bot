@@ -17,7 +17,9 @@ export function useWinLoss(mode: PickMode = "all") {
     queryKey: [...KEY, mode],
     queryFn: () => getJson<WinLossState>(`/api/admin/winloss${modeQs(mode)}`, "the win/loss figures"),
     staleTime: 0,
-    refetchInterval: 30_000,
+    // The full report runs to about 0.7 MB (every strategy's line, day by day, for the year) and redraws every chart
+    // when it arrives: once a minute is plenty for figures that move as bets settle, and far lighter on a phone.
+    refetchInterval: 60_000,
   });
 }
 

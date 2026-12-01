@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { fetchAdminStrategies, mergeAdminStrategy } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
-import { summariseStrategy } from "@/lib/strategy-summary";
+import { strategyToday, summariseStrategy } from "@/lib/strategy-summary";
 import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Every strategy (admin only). ?view=summary: only what the Strategies overview shows (strategy-summary.ts). */
+/**
+ * Every strategy (admin only). ?view=summary: only what the Strategies overview shows; ?view=today: only Home's "By
+ * strategy today" (both strategy-summary.ts).
+ */
 export async function GET(request: Request) {
   if (!(await isAdmin())) return unauthorized();
   const params = new URL(request.url).searchParams;
@@ -16,6 +19,7 @@ export async function GET(request: Request) {
   try {
     const data = await fetchAdminStrategies(since);
     if (params.get("view") === "summary") return NextResponse.json({ strategies: data.strategies.map(summariseStrategy) });
+    if (params.get("view") === "today") return NextResponse.json({ strategies: data.strategies.map(strategyToday) });
     return NextResponse.json(data);
   } catch (err) {
     return engineFailed(err);

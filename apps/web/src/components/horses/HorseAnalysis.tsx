@@ -25,7 +25,7 @@ import {
   type Preset,
   type Summary,
 } from "@/lib/horses";
-import { ByChoiceChart, CourseChart, PeriodProfitChart, RunningProfitChart } from "@/components/horses/HorseCharts";
+import { ByChoiceChart, CourseChart, PeriodProfitChart, RunningProfitChart } from "@/components/charts/lazy";
 
 
 const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });

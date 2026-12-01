@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 import type { GoldenActionBody, GoldenReport, GoldenSlice, GoldenSuggestion } from "@/server/engine-client";
-import type { LiveSlice } from "@/lib/strategy-summary";
+import type { GoldenStatus, LiveSlice } from "@/lib/strategy-summary";
 
 export type { GoldenReport, GoldenSlice, GoldenSuggestion };
 
@@ -30,9 +30,22 @@ export function useLiveSlices() {
   });
 }
 
-/** Looks up a watched slice's status ("strategy key", slice id), or null until the report has loaded. */
+/**
+ * Each watched slice's stage and pick count only (strategy-summary.ts): a few KB where the full report is about 1 MB.
+ * For Live's Golden lines and the strategy cards. Pass enabled=false where the visitor may not be the admin.
+ */
+export function useGoldenStatus(enabled = true) {
+  return usePersistedQuery({
+    queryKey: ["golden", "status"],
+    staleTime: 60_000,
+    enabled,
+    queryFn: ({ signal }) => getJson<GoldenStatus>("/api/admin/golden?view=status", "Golden", signal),
+  });
+}
+
+/** Looks up a watched slice's status ("strategy key", slice id), or null until the statuses have loaded. */
 export function useSliceStatus(enabled = true) {
-  const { data } = useGolden(enabled);
+  const { data } = useGoldenStatus(enabled);
   return (strategyKey: string, id: string): GoldenSlice["status"] | null =>
     data?.slices.find((s) => s.strategyKey === strategyKey.toLowerCase() && s.id === id)?.status ?? null;
 }
@@ -46,6 +59,7 @@ export function useGoldenAction() {
     onSuccess: (data) => {
       qc.setQueryData(["golden"], data);
       void qc.invalidateQueries({ queryKey: ["golden", "live"] });
+      void qc.invalidateQueries({ queryKey: ["golden", "status"] });
       void qc.invalidateQueries({ queryKey: ["admin-strategies"] });
     },
   });

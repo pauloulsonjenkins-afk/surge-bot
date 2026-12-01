@@ -1,11 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { LivePick, PickDay, PublicPick, TradeLogPick } from "@/server/engine-client";
+import type { LivePick, PickDay, PublicPick, ResultsPick, TradeLogPick } from "@/server/engine-client";
 import { ApiFetchError, getJson, sendJson } from "./fetch-json";
 import { usePersistedQuery } from "./persist";
 
-export type { LivePick, PublicPick, TradeLogPick };
+export type { LivePick, PublicPick, ResultsPick, TradeLogPick };
 
 /** Marks a pick "didn't actually bet" (left out of stats and Win/Loss), or counts it again. */
 export function useSetPickExcluded() {
@@ -111,11 +111,12 @@ export function useTradeLogPicks(limit: number, enabled: boolean, hours: number)
 export type ResultsWindow = { kind: "recent" } | { kind: "date"; date: string };
 
 export function useAdminPicksWindow(window: ResultsWindow) {
-  const qs = window.kind === "recent" ? "hours=24" : `date=${window.date}`;
+  // view=results: only the fields the page shows (toResultsPick), as it polls every 15 seconds.
+  const qs = `view=results&${window.kind === "recent" ? "hours=24" : `date=${window.date}`}`;
   return useQuery({
     queryKey: ["admin-live-picks", "window", qs],
-    queryFn: async ({ signal }): Promise<LivePick[]> => {
-      const data = await getJson<{ picks: LivePick[] }>(`/api/admin/live?${qs}`, "picks", signal);
+    queryFn: async ({ signal }): Promise<ResultsPick[]> => {
+      const data = await getJson<{ picks: ResultsPick[] }>(`/api/admin/live?${qs}`, "picks", signal);
       return data.picks;
     },
     staleTime: 0,
@@ -136,7 +137,7 @@ export function usePickDays() {
 export function useDiscrepancies() {
   return useQuery({
     queryKey: ["pick-discrepancies"],
-    queryFn: async ({ signal }) => (await getJson<{ picks: LivePick[] }>("/api/admin/picks/review", "the results to review", signal)).picks,
+    queryFn: async ({ signal }) => (await getJson<{ picks: ResultsPick[] }>("/api/admin/picks/review", "the results to review", signal)).picks,
     staleTime: 0,
   });
 }

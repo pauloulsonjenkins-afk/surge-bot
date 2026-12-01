@@ -1,18 +1,23 @@
 import { NextResponse } from "next/server";
 import { fetchGolden, goldenAction, type LeagueFilter } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
-import { liveSlices } from "@/lib/strategy-summary";
+import { goldenStatus, liveSlices } from "@/lib/strategy-summary";
 import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Golden: watched slices and the finder's suggestions (admin only). ?view=live: only the slices betting real money. */
+/**
+ * Golden: watched slices and the finder's suggestions (admin only). ?view=live: only the slices betting real money;
+ * ?view=status: only each slice's stage and pick count (Live's Golden lines, the strategy cards).
+ */
 export async function GET(request: Request) {
   if (!(await isAdmin())) return unauthorized();
   try {
     const report = await fetchGolden();
-    if (new URL(request.url).searchParams.get("view") === "live") return NextResponse.json({ slices: liveSlices(report.slices) });
+    const view = new URL(request.url).searchParams.get("view");
+    if (view === "live") return NextResponse.json({ slices: liveSlices(report.slices) });
+    if (view === "status") return NextResponse.json(goldenStatus(report));
     return NextResponse.json(report);
   } catch (err) {
     return engineFailed(err);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useGolden } from "@/queries/use-golden";
+import { useGoldenStatus } from "@/queries/use-golden";
 import { useSending } from "@/queries/use-sending";
 import { SegmentLabel } from "@/components/ui/SegmentLabel";
 import { strategyKey } from "@/queries/use-strategy-names";
@@ -11,7 +11,7 @@ import type { PublicPick } from "@/server/engine-client";
  * it: bet as Golden at its own stake, bet with its strategy, or Sim only.
  */
 export function GoldenLine({ pick }: { pick: PublicPick }) {
-  const golden = useGolden();
+  const golden = useGoldenStatus();
   const sending = useSending(60_000);
   const key = strategyKey(pick.strategy);
   const settings = sending.data?.settings;
@@ -42,8 +42,8 @@ export function GoldenLine({ pick }: { pick: PublicPick }) {
               : slice.status === "not holding up"
                 ? "not holding up"
                 : slice.status === "candidate"
-                  ? `candidate, ${slice.slice.all.counted} of ${golden.data?.trialFrom ?? 150}`
-                  : `being watched, ${slice.slice.all.counted} of ${golden.data?.candidateFrom ?? 50}`;
+                  ? `candidate, ${slice.counted} of ${golden.data?.trialFrom ?? 150}`
+                  : `being watched, ${slice.counted} of ${golden.data?.candidateFrom ?? 50}`;
         return (
           <p key={seg.id} className="text-xs text-ink-muted">
             <SegmentLabel label={seg.label} status={slice?.status} /> · {status} · <span className={cfg?.live || (!cfg && strategyLive) ? "font-medium text-ink" : ""}>{what}</span>

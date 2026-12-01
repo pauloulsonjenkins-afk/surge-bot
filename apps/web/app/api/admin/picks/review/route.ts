@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
-import { fetchDiscrepancies, reviewResult } from "@/server/engine-client";
+import { fetchDiscrepancies, reviewResult, toResultsPick } from "@/server/engine-client";
 import { isAdmin, unauthorized } from "@/server/access";
 import { engineFailed } from "@/server/public-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Results the alert's own tick disagrees with, still to review. */
+/** Results the alert's own tick disagrees with, still to review: only what the Results page shows of each. */
 export async function GET() {
   if (!(await isAdmin())) return unauthorized();
   try {
-    return NextResponse.json({ picks: await fetchDiscrepancies() });
+    return NextResponse.json({ picks: (await fetchDiscrepancies()).map(toResultsPick) });
   } catch (err) {
     return engineFailed(err);
   }

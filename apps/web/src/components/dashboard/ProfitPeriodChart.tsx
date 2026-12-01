@@ -1,7 +1,7 @@
 "use client";
 
 import type { PickMode } from "@/server/engine-client";
-import { WinLossLines } from "@/components/admin/WinLossLines";
+import { WinLossLines } from "@/components/charts/lazy";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { gbp, units } from "@/lib/format";
 import { useProfitUnit } from "@/components/ui/ModeToggle";
