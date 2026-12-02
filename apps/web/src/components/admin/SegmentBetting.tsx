@@ -5,7 +5,7 @@ import { ClashSummary } from "@/components/admin/ClashSummary";
 import { useDialog } from "@/components/ui/ConfirmDialog";
 import { SegmentLabel } from "@/components/ui/SegmentLabel";
 import { useSaveSending, type SendingSettings } from "@/queries/use-sending";
-import { useGolden } from "@/queries/use-golden";
+import { useGoldenStatus } from "@/queries/use-golden";
 import { LeagueFilterControl } from "@/components/admin/strategies/LeaguesCard";
 
 /** The stake range this box accepts, % of the balance (the engine allows up to 25%; nothing here is meant to go near that). */
@@ -77,7 +77,7 @@ export function SegmentBetting({
   const cfg = settings.segmentBets?.[key] ?? null;
   const { save, toggleLive } = useSliceLive(strategyKey, strategyName, segment);
   const dialog = useDialog();
-  const golden = useGolden();
+  const golden = useGoldenStatus();
   const statusId = useId();
   const [pct, setPct] = useState(cfg?.stakePct != null ? String(cfg.stakePct) : "");
   const [bad, setBad] = useState(false);

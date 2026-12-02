@@ -9,8 +9,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { QueryError } from "@/components/ui/QueryError";
 import { useDialog } from "@/components/ui/ConfirmDialog";
 import { GoldenBadge, sliceName } from "@/components/ui/SegmentLabel";
-import { useGolden, useGoldenAction, type GoldenSlice, type GoldenSuggestion } from "@/queries/use-golden";
-import type { StrategyReturn } from "@/server/engine-client";
+import { useGoldenAction, useGoldenPage, type GoldenPageSlice, type GoldenSuggestion } from "@/queries/use-golden";
+import type { PageReturn } from "@/lib/strategy-summary";
 import { signedPct, toneOf, gbp, units as formatUnits } from "@/lib/format";
 
 const day = new Intl.DateTimeFormat("en-GB", {
@@ -41,7 +41,7 @@ const unitsText = (r: { units?: number; roi: number | null; counted: number }) =
  * One side of the comparison: its units as the figure to read (a stake change can't skew them, 28 Oct 2026), the
  * return per £1 and its record under it.
  */
-function Side({ r, name, split }: { r: StrategyReturn; name: string; split?: { live: StrategyReturn; sim: StrategyReturn } }) {
+function Side({ r, name, split }: { r: PageReturn; name: string; split?: { live: PageReturn; sim: PageReturn } }) {
   const hits = r.hits ?? 0;
   const few = r.counted < FEW;
   return (
@@ -74,15 +74,15 @@ function Side({ r, name, split }: { r: StrategyReturn; name: string; split?: { l
   );
 }
 
-function betText(s: GoldenSlice): string {
+function betText(s: GoldenPageSlice): string {
   if (!s.bet) return `Bet like the rest of ${s.strategy}: ${s.strategyLive ? "Live" : "Sim"}.`;
   const stake = s.bet.stakePct != null ? `${s.bet.stakePct}% of the balance` : s.bet.stake != null ? `£${s.bet.stake}` : `${s.strategy}'s stake`;
   return `Bet on its own: ${s.bet.live ? "Live" : "Sim"} at ${stake}.`;
 }
 
 /** The slices grouped by strategy, in the order they come. */
-function byStrategy(slices: GoldenSlice[]): Array<{ strategy: string; slices: GoldenSlice[] }> {
-  const groups = new Map<string, { strategy: string; slices: GoldenSlice[] }>();
+function byStrategy(slices: GoldenPageSlice[]): Array<{ strategy: string; slices: GoldenPageSlice[] }> {
+  const groups = new Map<string, { strategy: string; slices: GoldenPageSlice[] }>();
   for (const s of slices) (groups.get(s.strategyKey) ?? groups.set(s.strategyKey, { strategy: s.strategy, slices: [] }).get(s.strategyKey)!).slices.push(s);
   return [...groups.values()];
 }
@@ -92,7 +92,7 @@ function byStrategy(slices: GoldenSlice[]): Array<{ strategy: string; slices: Go
  * watched, and its bets are part of its strategy's bets, never extra. The finder suggests new ones to watch.
  */
 export default function GoldenPage() {
-  const { data, isLoading, error } = useGolden();
+  const { data, isLoading, error } = useGoldenPage();
   const act = useGoldenAction();
   const dialog = useDialog();
   const sending = useSending(60_000);
@@ -107,6 +107,10 @@ export default function GoldenPage() {
   const [sortBy, setSortBy] = useState<"strategy" | "nextStage">("strategy");
   // Slices opened to their full detail ("strategyKey#id"); all start as one compact row each.
   const [openSlices, setOpenSlices] = useState<Set<string>>(() => new Set());
+  // The Shelved and quiet lists (about 230 slices on 1 Dec 2026) are drawn only once opened: drawn inside closed
+  // sections they were most of the page's 3,400 elements on a phone.
+  const [shelvedOpen, setShelvedOpen] = useState(false);
+  const [quietOpen, setQuietOpen] = useState(false);
   const toggleSlice = (key: string) =>
     setOpenSlices((cur) => {
       const next = new Set(cur);
@@ -127,7 +131,7 @@ export default function GoldenPage() {
     });
     if (ok) act.mutate({ action: "watch", strategyKey: g.strategyKey, rule: g.rule });
   };
-  const stop = async (s: GoldenSlice) => {
+  const stop = async (s: GoldenPageSlice) => {
     const ok = await dialog.confirm({
       title: `Stop watching ${sliceName(s.label)}?`,
       confirmLabel: "Stop watching",
@@ -137,9 +141,10 @@ export default function GoldenPage() {
   };
   const checked = data ? new Date(data.suggestions.at) : null;
   // Shelved: empty, the same picks as another, lost its stage or clearly losing (golden.ts tidySlices), in their own folded section.
-  const allMainSlices = data?.slices.filter((s) => !s.quiet && !s.shelved) ?? [];
-  const shelvedSlices = data?.slices.filter((s) => !s.quiet && s.shelved) ?? [];
-  const quietSlices = data?.slices.filter((s) => s.quiet) ?? [];
+  // The page's data leaves the finder's quiet slices out of `slices` and lists them in `quiet`.
+  const allMainSlices = data?.slices.filter((s) => !s.shelved) ?? [];
+  const shelvedSlices = data?.slices.filter((s) => s.shelved) ?? [];
+  const quietSlices = data?.quiet ?? [];
   const watchOut = data?.slices.filter((s) => s.watchOut) ?? [];
   const liveCount = data?.slices.filter((s) => s.bet?.live).length ?? 0;
   const golden = allMainSlices.filter((s) => s.status === "full").length;
@@ -160,7 +165,7 @@ export default function GoldenPage() {
    * or notifies) that opens to everything else on a tap. Each used to show it all at once, 500-600 px tall on a phone,
    * 28 of them making a page about 16,800 px long (28 Oct 2026).
    */
-  const renderSlice = (s: GoldenSlice, showStrategy: boolean, warn?: string | null) => {
+  const renderSlice = (s: GoldenPageSlice, showStrategy: boolean, warn?: string | null) => {
     const since = new Date(s.since);
     const key = `${s.strategyKey}#${s.id}`;
     const isOpen = openSlices.has(key);
@@ -519,22 +524,22 @@ export default function GoldenPage() {
           </Card>
 
           {shelvedSlices.length > 0 && (
-            <details className="rounded-xl border border-line bg-surface px-4 py-1 text-sm">
+            <details className="rounded-xl border border-line bg-surface px-4 py-1 text-sm" onToggle={(e) => setShelvedOpen(e.currentTarget.open)}>
               <summary className="flex min-h-11 cursor-pointer items-center font-medium text-ink">Shelved ({shelvedSlices.length})</summary>
-              <div className="space-y-1 pb-3">
+              {shelvedOpen && <div className="space-y-1 pb-3">
                 <p className="text-xs text-ink-muted">
                   Tucked away, not deleted: no picks for two weeks, the same picks as another slice, a stage it lost, or clearly losing. Still counted in its strategy&apos;s
                   figures, and one comes back to the main list by itself if its record turns.
                 </p>
                 <ul className="divide-y divide-line">{shelvedSlices.map((s) => renderSlice(s, true))}</ul>
-              </div>
+              </div>}
             </details>
           )}
 
           {quietSlices.length > 0 && (
-            <details className="rounded-xl border border-line bg-surface px-4 py-1 text-sm">
+            <details className="rounded-xl border border-line bg-surface px-4 py-1 text-sm" onToggle={(e) => setQuietOpen(e.currentTarget.open)}>
               <summary className="flex min-h-11 cursor-pointer items-center font-medium text-ink">Watched quietly by the finder ({quietSlices.length})</summary>
-              <div className="space-y-1 pb-3">
+              {quietOpen && <div className="space-y-1 pb-3">
                 <p className="text-xs text-ink-muted">
                   New ideas the finder found itself, counted from the day found. No notifications yet: once one reaches {candidateFrom} picks with known odds in profit,
                   you&apos;ll be told it&apos;s a candidate.
@@ -547,12 +552,12 @@ export default function GoldenPage() {
                         <span className="block font-medium text-ink">{sliceName(s.label)}</span>
                       </span>
                       <span className="shrink-0 tabular-nums text-ink-muted">
-                        {s.slice.all.counted} of {candidateFrom}
+                        {s.counted} of {candidateFrom}
                       </span>
                     </li>
                   ))}
                 </ul>
-              </div>
+              </div>}
             </details>
           )}
 

@@ -1,7 +1,7 @@
 /** The trimmed data the pages load (src/lib/strategy-summary.ts, toResultsPick) keeps every figure each page uses. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { goldenStatus, liveSlices, strategyToday, summariseStrategy } from "../src/lib/strategy-summary";
+import { goldenPage, goldenStatus, liveSlices, strategyToday, summariseStrategy } from "../src/lib/strategy-summary";
 import { toResultsPick, type AdminStrategy, type GoldenSlice, type LivePick, type StrategyReturn } from "../src/server/engine-client";
 
 const ret = (counted: number, profit: number, staked: number) => ({ counted, profit, staked, roi: profit / staked, verdict: "too early", hits: 1 }) as unknown as StrategyReturn;
@@ -54,7 +54,7 @@ test("Home's by-strategy-today keeps the day's figures and the longer Sim record
 test("Golden's status view keeps each slice's stage and pick count, and the stage thresholds", () => {
   const slice = { id: "a", strategyKey: "second pour", status: "candidate", slice: { live: ret(9, 4, 9), sim: ret(1, 1, 1), all: ret(57, 5, 10) }, rest: {}, label: "x" } as unknown as GoldenSlice;
   const s = goldenStatus({ slices: [slice], candidateFrom: 50, trialFrom: 150 });
-  assert.deepEqual(s, { slices: [{ strategyKey: "second pour", id: "a", status: "candidate", counted: 57 }], candidateFrom: 50, trialFrom: 150 });
+  assert.deepEqual(s, { slices: [{ strategyKey: "second pour", id: "a", status: "candidate", counted: 57 }], candidateFrom: 50, trialFrom: 150, safety: undefined });
 });
 
 test("a Results pick keeps what the page shows and leaves out the match stats", () => {
@@ -83,4 +83,20 @@ test("a Results pick keeps what the page shows and leaves out the match stats", 
   assert.equal(r.originalResult, "hit");
   assert.equal(r.goalsHome, 1);
   assert.equal("similar" in r || "flags" in r, false);
+});
+
+test("the Golden page's data keeps its settings and each slice's shown figures, and lists quiet slices briefly", () => {
+  const full = (counted: number) => ({ ...ret(counted, 5, 10), units: 1.5, settled: counted + 2, worstDay: { day: "2026-11-01", profit: -3 }, roiRange: { low: -1, high: 1 } }) as unknown as StrategyReturn;
+  const side = (n: number) => ({ live: full(n), sim: full(n), all: full(n) });
+  const slice = (id: string, quiet: boolean) =>
+    ({ id, label: `Golden: ${id}`, strategy: "Second Pour", strategyKey: "second pour", status: "quiet", quiet, shelved: null, bet: null, slice: side(12), rest: side(40), recent: { n: 30, won: 15, roi: 0.1 } }) as unknown as GoldenSlice;
+  const page = goldenPage({ slices: [slice("a", false), slice("q", true)], suggestions: { at: "2026-12-01T10:00:00Z", list: [] }, candidateFrom: 50, notifyQuiet: true, safety: { minBets: 30, worstRoi: -0.05 } });
+  assert.equal(page.slices.length, 1, "quiet slices are not in the main list");
+  assert.deepEqual(page.slices[0]!.slice.all, { settled: 14, hits: 1, counted: 12, units: 1.5, roi: 0.5 });
+  assert.equal("worstDay" in page.slices[0]!.rest.live || "roiRange" in page.slices[0]!.rest.live, false);
+  assert.deepEqual(page.slices[0]!.recent, { n: 30, won: 15, roi: 0.1 }, "the slice's own fields are kept");
+  assert.deepEqual(page.quiet, [{ strategyKey: "second pour", strategy: "Second Pour", id: "q", label: "Golden: q", counted: 12 }]);
+  assert.equal(page.notifyQuiet, true);
+  assert.deepEqual(page.safety, { minBets: 30, worstRoi: -0.05 });
+  assert.equal(goldenStatus({ slices: [], safety: { minBets: 30, worstRoi: -0.05 } }).safety?.minBets, 30, "the status view carries the safety limits for the betting switch");
 });

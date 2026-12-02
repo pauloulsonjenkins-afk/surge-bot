@@ -1,4 +1,4 @@
-import type { AdminStrategy, GoldenSlice, StrategyReturn } from "@/server/engine-client";
+import type { AdminStrategy, GoldenReport, GoldenSlice, StrategyReturn } from "@/server/engine-client";
 
 /**
  * The Strategies overview needs a few numbers per strategy, but the full strategies and Golden reports run to about
@@ -89,13 +89,48 @@ export interface GoldenStatus {
   slices: SliceStatus[];
   candidateFrom?: number;
   trialFrom?: number;
+  /** The Golden safety check, which a slice's betting switch (SegmentBetting) explains. */
+  safety?: GoldenReport["safety"];
 }
 
-export function goldenStatus(report: { slices: GoldenSlice[]; candidateFrom?: number; trialFrom?: number }): GoldenStatus {
+export function goldenStatus(report: Pick<GoldenReport, "slices" | "candidateFrom" | "trialFrom" | "safety">): GoldenStatus {
   return {
     slices: report.slices.map((s) => ({ strategyKey: s.strategyKey, id: s.id, status: s.status, counted: s.slice.all.counted })),
     candidateFrom: report.candidateFrom,
     trialFrom: report.trialFrom,
+    safety: report.safety,
+  };
+}
+
+/** The figures the Golden page shows of each return: its record, units and return per £1. */
+export type PageReturn = Pick<StrategyReturn, "settled" | "hits" | "counted" | "units" | "roi">;
+type PageSides = { live: PageReturn; sim: PageReturn; all: PageReturn };
+export type GoldenPageSlice = Omit<GoldenSlice, "slice" | "rest"> & { slice: PageSides; rest: PageSides };
+/** A slice the finder watches quietly: the page lists only its name and how many picks it has. */
+export interface QuietSlice {
+  strategyKey: string;
+  strategy: string;
+  id: string;
+  label: string;
+  counted: number;
+}
+
+/**
+ * The Golden page's data: every setting and suggestion as the report has them, the slices with only the figures the page
+ * shows, and the finder's quiet slices as a short list. The full report was 944 KB on 1 Dec 2026 (329 slices, each with
+ * six full return records: ranges, verdicts, worst days, Betfair-only splits); this is about a fifth of that.
+ */
+export type GoldenPage = Omit<GoldenReport, "slices"> & { slices: GoldenPageSlice[]; quiet: QuietSlice[] };
+
+const pageReturn = (r: StrategyReturn): PageReturn => ({ settled: r.settled, hits: r.hits, counted: r.counted, units: r.units, roi: r.roi });
+const pageSides = (p: GoldenSlice["slice"]): PageSides => ({ live: pageReturn(p.live), sim: pageReturn(p.sim), all: pageReturn(p.all) });
+
+export function goldenPage(report: GoldenReport): GoldenPage {
+  const { slices, ...rest } = report;
+  return {
+    ...rest,
+    slices: slices.filter((s) => !s.quiet).map((s) => ({ ...s, slice: pageSides(s.slice), rest: pageSides(s.rest) })),
+    quiet: slices.filter((s) => s.quiet).map((s) => ({ strategyKey: s.strategyKey, strategy: s.strategy, id: s.id, label: s.label, counted: s.slice.all.counted })),
   };
 }
 
