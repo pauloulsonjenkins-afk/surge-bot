@@ -630,8 +630,12 @@ export class EngineDb {
   private readonly onChange: () => void;
   /** See resultsVersion(). */
   private resultWrites = 0;
-  /** The settled picks as listResultsForWinLoss reads them, kept while nothing they depend on changes. */
-  private readonly winLossRows = new Map<string, { sig: string; at: number; rows: ResultRows }>();
+  /**
+   * Every settled pick as listResultsForWinLoss reads them (all leagues, from the first pick), in order, kept up to date
+   * from settled_changes (4 Dec 2026): only the picks written since the last look are read again. `seq` is the newest
+   * change already taken in; `betfairFrom` is part of every pick's figures, so when it moves everything is read again.
+   */
+  private settledKept: { seq: number; betfairFrom: string; rows: ResultRows } | null = null;
   /**
    * Each settled pick's figures as readResultsForWinLoss works them out, kept with every raw column they come from
    * (19 Nov 2026). Reading the rows is quick; parsing each pick's alert and working out its figures is what had grown to
@@ -922,6 +926,25 @@ export class EngineDb {
     }
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS live_picks_text_version AFTER UPDATE OF parsed_json ON live_picks
       BEGIN UPDATE live_picks SET text_version = OLD.text_version + 1 WHERE id = NEW.id; END`);
+    // Which picks were written, and in what order (4 Dec 2026): one row per pick, its seq raised on every write to the pick
+    // or to a Betfair bet linked to it, whichever connection made it. The kept settled picks (listResultsForWinLoss) read
+    // again only the picks changed since they last looked: re-reading all of them after every result walked every alert's
+    // stored text (the later columns sit after it in each row) and held the engine's thread for up to 6 s ("Strategy
+    // suggestions took 9556 ms: read 6198", 4 Dec 2026). Any write counts, so nothing a pick's figures read is missed.
+    // A pick's earlier entry is taken out and a new one added, so the log keeps one row per pick; AUTOINCREMENT never hands
+    // out a seq twice. Plain INSERT/DELETE, not OR REPLACE: inside a trigger the outer statement's conflict rule would apply.
+    const noteChange = (id: string, when = "1") =>
+      `DELETE FROM settled_changes WHERE pick_id = ${id} AND ${when}; INSERT INTO settled_changes (pick_id) SELECT ${id} WHERE ${id} IS NOT NULL AND ${when};`;
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS settled_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, pick_id INTEGER NOT NULL);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_settled_changes_pick ON settled_changes (pick_id);
+      CREATE TRIGGER IF NOT EXISTS settled_changes_pick_insert AFTER INSERT ON live_picks BEGIN ${noteChange("NEW.id")} END;
+      CREATE TRIGGER IF NOT EXISTS settled_changes_pick_update AFTER UPDATE ON live_picks BEGIN ${noteChange("OLD.id", "OLD.id IS NOT NEW.id")} ${noteChange("NEW.id")} END;
+      CREATE TRIGGER IF NOT EXISTS settled_changes_pick_delete AFTER DELETE ON live_picks BEGIN ${noteChange("OLD.id")} END;
+      CREATE TRIGGER IF NOT EXISTS settled_changes_bet_insert AFTER INSERT ON betfair_bets BEGIN ${noteChange("NEW.pick_id")} END;
+      CREATE TRIGGER IF NOT EXISTS settled_changes_bet_update AFTER UPDATE ON betfair_bets BEGIN ${noteChange("OLD.pick_id", "OLD.pick_id IS NOT NEW.pick_id")} ${noteChange("NEW.pick_id")} END;
+      CREATE TRIGGER IF NOT EXISTS settled_changes_bet_delete AFTER DELETE ON betfair_bets BEGIN ${noteChange("OLD.pick_id")} END;
+    `);
     if (!liveCols.some((c) => c.name === "sent_row")) {
       this.db.exec(`ALTER TABLE live_picks ADD COLUMN sent_row TEXT`);
     }
@@ -2373,6 +2396,7 @@ export class EngineDb {
     }
     // The kept figures are keyed by the alert itself, so they would notice; cleared anyway, as every alert was rewritten.
     this.winLossRowMemo.clear();
+    this.settledKept = null;
     if (rows.length > 0) this.resultsChanged();
     return changed;
   }
@@ -2389,31 +2413,74 @@ export class EngineDb {
    */
   listResultsForWinLoss(sinceIso: string, opts: { ignoreFreshStart?: boolean; includeHiddenLeagues?: boolean } = {}): ResultRows {
     // Reading every settled pick means parsing each one's alert JSON: 1.1 s on the live data (7 Nov 2026), done by each report and
-    // by the suggestions (4.3 s in all) on the engine's one thread. They change only when a result is written (resultsVersion), or
-    // when a setting they read does: so the whole history is read once, kept, and a later window is a filter of it.
-    const flags = `${opts.ignoreFreshStart ? 1 : 0}${opts.includeHiddenLeagues ? 1 : 0}`;
-    const from = (since: string) => ((opts.ignoreFreshStart ? null : this.floorSince(since)) ?? since);
-    const sig = [this.resultWrites, flags, from("1970-01-01T00:00:00.000Z"), JSON.stringify(this.readLeaguePrefs().leagues), (this.db.prepare(`SELECT ${BETFAIR_FROM_SQL} AS t`).get() as { t: string }).t].join("|");
-    const hit = this.winLossRows.get(flags);
-    let rows: ResultRows;
-    if (hit && hit.sig === sig && Date.now() - hit.at < 60_000) rows = hit.rows;
-    else {
-      rows = this.readResultsForWinLoss("1970-01-01T00:00:00.000Z", opts);
-      this.winLossRows.set(flags, { sig, at: Date.now(), rows });
-    }
-    const floor = from(sinceIso);
-    return rows.filter((r) => r.firstSeenAt >= floor);
+    // by the suggestions (4.3 s in all) on the engine's one thread. So the whole history is read once and kept, brought up to
+    // date with only the picks written since (keptSettled), and a window, the fresh start and hidden leagues are filters of it.
+    const floor = (opts.ignoreFreshStart ? null : this.floorSince(sinceIso)) ?? sinceIso;
+    const rows = this.keptSettled();
+    // A hidden league's pick leaves the figures unless real money was staked on it (as readResultsForWinLoss). Each
+    // league's key is worked out once per call, not once per pick.
+    const prefs = opts.includeHiddenLeagues ? {} : this.readLeaguePrefs().leagues;
+    if (!Object.values(prefs).some((p) => p?.hidden === true)) return rows.filter((r) => r.firstSeenAt >= floor);
+    const hiddenLeague = new Map<string, boolean>();
+    const hidden = (r: ResultRows[number]) => {
+      if (r.placement !== "sim" && r.placement !== "notPlaced") return false;
+      const at = `${r.competition}\u0001${r.country}`;
+      let h = hiddenLeague.get(at);
+      if (h === undefined) hiddenLeague.set(at, (h = prefs[leagueIdentity(r.competition, r.country).key]?.hidden === true));
+      return h;
+    };
+    return rows.filter((r) => r.firstSeenAt >= floor && !hidden(r));
   }
 
-  /** How many settled picks are kept in memory (listResultsForWinLoss), over all its kept copies: for the health page. */
+  /** Every settled pick, kept (settledKept): read in full the first time, then only the picks changed since. */
+  private keptSettled(): ResultRows {
+    const seq = (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) AS s FROM settled_changes`).get() as { s: number }).s;
+    const betfairFrom = (this.db.prepare(`SELECT ${BETFAIR_FROM_SQL} AS t`).get() as { t: string }).t;
+    const kept = this.settledKept;
+    const all = { ignoreFreshStart: true, includeHiddenLeagues: true };
+    // The change log read first: a write landing after it is taken in next time (reading a pick twice does no harm).
+    if (!kept || kept.betfairFrom !== betfairFrom || seq < kept.seq) {
+      this.settledKept = { seq, betfairFrom, rows: this.readSettled({ since: "1970-01-01T00:00:00.000Z" }, all) };
+    } else if (seq > kept.seq) {
+      const ids = (this.db.prepare(`SELECT pick_id FROM settled_changes WHERE seq > ?`).all(kept.seq) as Array<{ pick_id: number }>).map((r) => r.pick_id);
+      const changed = new Set(ids);
+      const fresh: ResultRows = [];
+      for (let i = 0; i < ids.length; i += 500) fresh.push(...this.readSettled({ ids: ids.slice(i, i + 500) }, all));
+      const rows = kept.rows.filter((r) => !changed.has(r.id));
+      // In the same order as the full read (first_seen_at, then id): the few changed picks put back in their places.
+      const before = (a: ResultRows[number], b: ResultRows[number]) => a.firstSeenAt < b.firstSeenAt || (a.firstSeenAt === b.firstSeenAt && a.id < b.id);
+      if (fresh.length > 200) {
+        rows.push(...fresh);
+        rows.sort((a, b) => (before(a, b) ? -1 : before(b, a) ? 1 : 0));
+      } else {
+        for (const r of fresh) {
+          let lo = 0;
+          let hi = rows.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (before(rows[mid]!, r)) lo = mid + 1;
+            else hi = mid;
+          }
+          rows.splice(lo, 0, r);
+        }
+      }
+      this.settledKept = { seq, betfairFrom, rows };
+    }
+    return this.settledKept!.rows;
+  }
+
+  /** How many settled picks are kept in memory (listResultsForWinLoss): for the health page. */
   keptResultsCount(): number {
-    let n = 0;
-    for (const v of this.winLossRows.values()) n += v.rows.length;
-    return n;
+    return this.settledKept?.rows.length ?? 0;
   }
 
   /** listResultsForWinLoss without the kept copy: reads and parses every settled pick from `sinceIso`. */
-  readResultsForWinLoss(sinceIso: string, opts: { ignoreFreshStart?: boolean; includeHiddenLeagues?: boolean } = {}): Array<{
+  readResultsForWinLoss(sinceIso: string, opts: { ignoreFreshStart?: boolean; includeHiddenLeagues?: boolean } = {}) {
+    return this.readSettled({ since: (opts.ignoreFreshStart ? null : this.floorSince(sinceIso)) ?? sinceIso }, opts);
+  }
+
+  /** The settled picks from `since`, or the settled ones among `ids`, in order of arrival (first_seen_at, then id). */
+  private readSettled(which: { since: string } | { ids: number[] }, opts: { includeHiddenLeagues?: boolean }): Array<{
     id: number;
     firstSeenAt: string;
     strategy: string;
@@ -2464,10 +2531,10 @@ export class EngineDb {
                 (SELECT CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN b.status IN ('won', 'lost') THEN 0 ELSE 1 END) = 0 THEN SUM(b.profit) END
                    FROM betfair_bets b WHERE b.pick_id = live_picks.id AND b.matched > 0) AS bet_profit
          FROM live_picks
-         WHERE first_seen_at >= ? AND excluded = 0 AND COALESCE(result_override, result) IN ('hit', 'miss')
+         WHERE ${"ids" in which ? "id IN (SELECT value FROM json_each(?))" : "first_seen_at >= ?"} AND excluded = 0 AND COALESCE(result_override, result) IN ('hit', 'miss')
          ORDER BY first_seen_at, id`,
       )
-      .all((opts.ignoreFreshStart ? null : this.floorSince(sinceIso)) ?? sinceIso) as Array<{
+      .all("ids" in which ? JSON.stringify(which.ids) : which.since) as Array<{
       id: number;
       first_seen_at: string;
       message_at: string | null;
@@ -3226,7 +3293,8 @@ export class EngineDb {
 
   /**
    * Results were written through ANOTHER connection to this file (the report worker's copy of the engine's database,
-   * server/report-worker.ts): the settled picks kept here are read again on the next report. Nothing is written.
+   * server/report-worker.ts): counted for resultsVersion. The settled picks kept here follow such writes by themselves
+   * (settled_changes). Nothing is written.
    */
   resultsChangedElsewhere(): void {
     this.resultWrites++;
