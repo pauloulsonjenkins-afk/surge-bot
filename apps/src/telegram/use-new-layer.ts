@@ -11,6 +11,11 @@
  *
  * Classes the newer layer dropped but GramJS's own helpers still check with `instanceof` (the old keyboard buttons) get
  * empty stand-ins, so those checks answer "no" instead of throwing. The engine doesn't use buttons.
+ *
+ * Chats of the newer "Community" kind (community, communityForbidden) are unknown to GramJS's id helper, which threw
+ * "Cannot cast Community to any kind of int" while indexing an update batch's chats, before dispatching any update in
+ * that batch: an alert arriving in the same batch was then only found by the catch-up sync, up to 2 minutes late.
+ * Telegram addresses a community as a channel (InputChannel), so it gets the channel-style marked id (-100<id>).
  */
 import Module from "node:module";
 import { TELEGRAM_API_LAYER, TELEGRAM_API_TL } from "./api-layer";
@@ -58,7 +63,29 @@ function install(): void {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Api } = require("telegram/tl/api") as { Api: Record<string, unknown> };
   for (const name of DROPPED) if (!(name in Api)) Api[name] = class {};
+  teachCommunityIds(Api);
   telegramLayer = TELEGRAM_API_LAYER;
+}
+
+/**
+ * GramJS reads getPeerId off its Utils module at every call (utils.getPeerId / Utils_1.getPeerId), so replacing the
+ * export covers its update loop, entity cache, session and dialogs. Every other peer goes to the original unchanged.
+ */
+function teachCommunityIds(Api: Record<string, unknown>): void {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Utils = require("telegram/Utils") as { getPeerId: (peer: unknown, addMark?: boolean) => string };
+  const kinds = ["Community", "CommunityForbidden"]
+    .map((n) => Api[n])
+    .filter((c): c is new (...a: never[]) => unknown => typeof c === "function");
+  if (kinds.length === 0) return;
+  const original = Utils.getPeerId;
+  Utils.getPeerId = function getPeerId(peer: unknown, addMark = true): string {
+    if (kinds.some((k) => peer instanceof k)) {
+      const id = String((peer as { id: unknown }).id);
+      return addMark ? `-100${id}` : id;
+    }
+    return original(peer, addMark);
+  };
 }
 
 install();
