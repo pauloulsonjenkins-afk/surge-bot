@@ -91,8 +91,9 @@ export class SpacesSync implements BackupStore {
   constructor(private readonly cfg: SpacesConfig) {
     this.s3 = new S3Client({
       endpoint: cfg.endpoint,
-      // DigitalOcean's own docs use "us-east-1" here; the endpoint picks the real region.
-      region: "us-east-1",
+      // DigitalOcean's own docs use "us-east-1" here and the endpoint picks the real region; another S3-style store
+      // (Backblaze B2) may want its own region named in the signature (SPACES_SIGNING_REGION).
+      region: cfg.signingRegion ?? "us-east-1",
       forcePathStyle: false,
       credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
       // Newer AWS SDKs add checksum headers some S3-compatible stores reject; only send them when required.

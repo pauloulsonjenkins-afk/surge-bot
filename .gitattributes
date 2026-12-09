@@ -1,0 +1,2 @@
+# Server scripts and configs run on Linux: always Unix line endings, also in git archive.
+ops/server/** text eol=lf

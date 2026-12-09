@@ -1,0 +1,16 @@
+# HTTPS for GoalBrew's web address (setup.sh puts the address in place of __DOMAIN__). Caddy gets and renews the
+# certificate itself.
+__DOMAIN__ {
+	encode zstd gzip
+
+	# The engine's public routes (health, the Betfair import, webhooks) under /engine, with the prefix taken off as
+	# App Platform did.
+	handle_path /engine/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Everything else is the site.
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

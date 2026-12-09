@@ -1,0 +1,24 @@
+[Unit]
+Description=GoalBrew engine (alerts in, bets out, backups)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=goalbrew
+Group=goalbrew
+WorkingDirectory=/opt/goalbrew/current/apps
+EnvironmentFile=/etc/goalbrew/engine.env
+Environment=NODE_ENV=production PORT=8080 ENGINE_DB_PATH=/var/lib/goalbrew/engine.db
+ExecStart=/usr/bin/node dist/src/server/main.js
+# Stopping sends SIGTERM: the engine uploads its last backup copy before it exits, so give it time.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+Restart=always
+RestartSec=5
+# Never two copies: systemd runs one per service, and the backup lease stops a second engine anywhere else.
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/goalbrew
+
+[Install]
+WantedBy=multi-user.target

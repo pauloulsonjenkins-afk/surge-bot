@@ -15,6 +15,11 @@ export interface SpacesConfig {
   secretAccessKey: string;
   /** Object key of the live database copy, e.g. "engine/engine.db". */
   objectKey: string;
+  /**
+   * The region the store's signatures name. DigitalOcean Spaces and Cloudflare R2 accept "us-east-1" (the default);
+   * Backblaze B2 wants its own, e.g. "eu-central-003" (SPACES_SIGNING_REGION).
+   */
+  signingRegion?: string;
 }
 
 export interface ServerEnv {
@@ -85,6 +90,7 @@ export function loadServerEnv(): ServerEnv {
       accessKeyId: required("SPACES_ACCESS_KEY_ID"),
       secretAccessKey: required("SPACES_SECRET_ACCESS_KEY"),
       objectKey: optional("SPACES_OBJECT_KEY") ?? "engine/engine.db",
+      signingRegion: optional("SPACES_SIGNING_REGION") ?? "us-east-1",
     },
   };
 }

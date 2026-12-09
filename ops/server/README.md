@@ -1,0 +1,53 @@
+# GoalBrew server files
+
+The setup for running GoalBrew on one Ubuntu 24.04 server (the plan and its reasons: `ops/one-server-plan.md`).
+
+| File | Where it goes | What it does |
+|---|---|---|
+| `setup.sh` | run once, as root | Node 22, Caddy, swap, firewall, automatic security updates, the `goalbrew` user and folders, the two services |
+| `goalbrew-engine.service` | `/etc/systemd/system/` | runs the engine on 127.0.0.1:8080 and restarts it if it stops |
+| `goalbrew-site.service` | `/etc/systemd/system/` | runs the site on 127.0.0.1:3000 |
+| `Caddyfile` | `/etc/caddy/Caddyfile` | HTTPS; `/engine/*` to the engine (prefix removed, as App Platform did), the rest to the site |
+| `receive-release.sh` | `/usr/local/bin/goalbrew-receive-release` | builds a release beside the running one, then switches and restarts |
+| `deploy.sh` | run on the owner's PC | sends the committed code to the server |
+| `engine.env.example`, `site.env.example` | `/etc/goalbrew/*.env` | the settings, names only; the owner fills in the values |
+
+## This PC's SSH access
+
+The key is `~/.ssh/goalbrew_ed25519` (made 9 Dec 2026; the public half is added to the server when it's created).
+`~/.ssh/config` gets, once the server's address is known:
+
+```
+Host goalbrew
+  HostName <server IP>
+  User root
+  IdentityFile ~/.ssh/goalbrew_ed25519
+```
+
+## First-time setup
+
+```
+git -c core.autocrlf=false archive --format=tar HEAD ops/server | ssh goalbrew "mkdir -p /root/goalbrew-setup && tar -x -C /root/goalbrew-setup"
+ssh goalbrew "bash /root/goalbrew-setup/ops/server/setup.sh <web address>"
+```
+
+Then the owner fills in the settings (`ssh goalbrew` then `nano /etc/goalbrew/engine.env` and `site.env`, or the
+DigitalOcean web console), and `bash ops/server/deploy.sh` builds and starts everything.
+
+## Rehearsal only: no notifications to the phone
+
+The rehearsal's database is a copy of the live one, which holds the phone's notification subscriptions. While
+rehearsing, point the push services nowhere so nothing reaches the phone:
+
+```
+printf '0.0.0.0 fcm.googleapis.com\n0.0.0.0 web.push.apple.com\n0.0.0.0 updates.push.services.mozilla.com\n' >> /etc/hosts
+```
+
+and remove those three lines from `/etc/hosts` before moving over for real.
+
+## Day to day
+
+- Logs: `ssh goalbrew journalctl -u goalbrew-engine -n 200` (or `-u goalbrew-site`, `-f` to follow).
+- Health: `https://<web address>/engine/health`.
+- Restart: `ssh goalbrew systemctl restart goalbrew-engine` (about a minute without alerts).
+- Deploy: `bash ops/server/deploy.sh` after a push, when no matches are in play.

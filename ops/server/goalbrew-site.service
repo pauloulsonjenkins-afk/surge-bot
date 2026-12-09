@@ -1,0 +1,19 @@
+[Unit]
+Description=GoalBrew admin site (Next.js)
+After=network-online.target goalbrew-engine.service
+Wants=network-online.target
+
+[Service]
+User=goalbrew
+Group=goalbrew
+WorkingDirectory=/opt/goalbrew/current/apps/web
+EnvironmentFile=/etc/goalbrew/site.env
+Environment=NODE_ENV=production ENGINE_BASE_URL=http://127.0.0.1:8080
+ExecStart=/opt/goalbrew/current/apps/web/node_modules/.bin/next start -p 3000 -H 127.0.0.1
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
