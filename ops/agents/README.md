@@ -11,7 +11,8 @@ Every report goes as a comment on the **Agent log** issue in this repo. Each run
 The owner's decisions go there too, one line each.
 
 ## What the agents can and can't touch
-- Read: `GET /api/agent/{today,winloss,strategies,live,dates}` with the `X-Agent-Key` header, and DigitalOcean deploys and run logs (read-only token).
+- Read: `GET /api/agent/{today,winloss,strategies,live,dates,leagues,league-returns}` with the `X-Agent-Key` header, and DigitalOcean deploys and run logs (read-only token).
+- League tests (owner, 13 Dec 2026): the Strategy Auditor scores ideas 6 and 11 of the 30 Nov plan (back bets in UK leagues; in France, Germany, Saudi Arabia, Paraguay and Brazil) each week with `ops/analysis/league-tests.js` on `/api/agent/league-returns?since=2026-12-01`, new bets only.
 - Never: PUT/POST/DELETE, `advice/apply`, Live/Sim, stakes, limits, redeploy, roll back, sign in. `/api/agent` exports GET only, so other methods get 405.
 
 ## One-time setup (owner)

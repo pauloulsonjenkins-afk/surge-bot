@@ -12,3 +12,13 @@ const MIN_LENGTH = 24;
 export function agentKeyValid(provided: string | null | undefined, configured = process.env.AGENT_READ_KEY): boolean {
   return secretMatches(provided, configured, MIN_LENGTH);
 }
+
+/**
+ * The `since` an agent view counts from (/api/agent/strategies, /api/agent/league-returns): a date or date-time as a
+ * full ISO string. Missing, empty or not a date counts from the start.
+ */
+export function agentSince(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
