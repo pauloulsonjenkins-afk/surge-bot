@@ -35,7 +35,7 @@ const PERMISSION_WORDS: Record<NotificationPermission, string> = {
  */
 export function NotificationsCard() {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["push"], queryFn: ({ signal }) => getJson<PushState>("/api/admin/push", "notification settings", signal) });
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: ["push"], queryFn: ({ signal }) => getJson<PushState>("/api/admin/push", "notification settings", signal) });
   const [device, setDevice] = useState<DeviceState>("checking");
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,10 @@ export function NotificationsCard() {
   }, [data]);
 
   async function turnOn() {
-    if (!data) return;
+    if (!data) {
+      setNote("GoalBrew's notification settings haven't loaded yet, so this phone can't be signed up. Press “Try again”.");
+      return;
+    }
     setBusy(true);
     try {
       setNote("Asking this phone for permission…");
@@ -185,6 +188,14 @@ export function NotificationsCard() {
           </button>
         )}
       </div>
+      {!data && error && (
+        <div className="mt-3 text-xs text-miss">
+          <p>Couldn’t load the notification settings from GoalBrew ({error instanceof Error ? error.message : "no answer"}), so notifications can’t be turned on yet.</p>
+          <button type="button" onClick={() => void refetch()} disabled={isFetching} className={`${button} mt-2 border border-line text-ink`}>
+            {isFetching ? "Trying…" : "Try again"}
+          </button>
+        </div>
+      )}
       {note && <p className="mt-2 text-xs text-ink-muted">{note}</p>}
       {data && (
         <div className="mt-4 border-t border-line pt-3">
