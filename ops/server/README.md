@@ -52,7 +52,9 @@ rehearsing, point the push services nowhere so nothing reaches the phone:
 printf '0.0.0.0 fcm.googleapis.com\n0.0.0.0 web.push.apple.com\n0.0.0.0 updates.push.services.mozilla.com\n' >> /etc/hosts
 ```
 
-and remove those three lines from `/etc/hosts` before moving over for real.
+and remove those three lines from `/etc/hosts` before moving over for real. Also, before the real start, move the
+rehearsal's database out of the way (`mv /var/lib/goalbrew/engine.db* /root/rehearsal-db/`): an engine that finds a
+database on disk keeps it and skips the hand-over (what happened on the first try, 15 Dec 2026).
 
 ## Day to day
 

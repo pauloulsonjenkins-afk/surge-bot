@@ -15,6 +15,23 @@ run, and the code is built on it. The site answers at https://206-189-16-155.ssl
 09:07: the engine restored a copy of the live backup (`rehearsal/engine.db`, its own lease), backs up only there, and
 matched live (20,307 alerts, 25,032 picks); about 700 MB of 2 GB in use; the owner signed in on a phone-sized screen.
 Push services are blocked in `/etc/hosts` until the move (step 3.3).
+
+**Moved over (15 Dec 2026, 09:39 UK):** the server's engine took over from App Platform through the hand-over (the old
+engine uploaded its last copy after 9 s; Telegram connected 09:39:46; 25,033 picks, 20,308 alerts, as before). The
+owner destroyed the App Platform engine component at 09:41. Settings came across with a one-time receiver: in App
+Platform's console, `env | curl -s --data-binary @- https://<address>/in-<token>/e` (the console garbles pastes until
+`bind 'set enable-bracketed-paste off'` is typed, and won't copy).
+
+**Lesson (09:38, first try):** the rehearsal's database was still at `/var/lib/goalbrew/engine.db`, so the engine took
+itself for "the same container restarted", kept that copy and skipped the hand-over's wait; the old engine let go of
+Telegram without uploading (the new lease wasn't "waiting"), and the new one, stopped after 5 s, uploaded its older
+copy over the backup. The old engine took the lease back by itself within a minute (about 40 s without its listener;
+the one alert in that time was caught, not on Betfair). Before the real start: **move the rehearsal's database out of
+`/var/lib/goalbrew/`** (done here into `/root/rehearsal-db/`).
+
+Still to do: the phone (home screen and notifications at the new address), the widget, the horse-tips import and
+the agents to the new address; delete the App Platform app (now only the old site, $12/month) and the rehearsal's
+files in the Space (`rehearsal/`); step 4.
 2. **No paid backup storage**: backups move from the $5 Space to a free S3-style store. Suggested: Backblaze B2 (10 GB
    free; check it still asks no card for that). The Space is kept only until the move is done (see step 4).
 3. **Claude does the setup** over SSH from this PC (key `~/.ssh/goalbrew_ed25519`). The owner still does every
