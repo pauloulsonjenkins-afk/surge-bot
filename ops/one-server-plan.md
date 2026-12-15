@@ -29,9 +29,11 @@ copy over the backup. The old engine took the lease back by itself within a minu
 the one alert in that time was caught, not on Betfair). Before the real start: **move the rehearsal's database out of
 `/var/lib/goalbrew/`** (done here into `/root/rehearsal-db/`).
 
-Still to do: the phone (home screen and notifications at the new address), the widget, the horse-tips import and
-the agents to the new address; delete the App Platform app (now only the old site, $12/month) and the rehearsal's
-files in the Space (`rehearsal/`); step 4.
+The owner destroyed the whole App Platform app (`seashell-app`) at about 09:50; its address now answers 404.
+
+Still to do: the phone (home screen and notifications at the new address), the widget, the horse-tips import, the
+agents and CLAUDE.md to the new address; the rehearsal's files in the Space (`rehearsal/`); step 4.2-4.3 (backups to
+the free store, then delete the Space).
 2. **No paid backup storage**: backups move from the $5 Space to a free S3-style store. Suggested: Backblaze B2 (10 GB
    free; check it still asks no card for that). The Space is kept only until the move is done (see step 4).
 3. **Claude does the setup** over SSH from this PC (key `~/.ssh/goalbrew_ed25519`). The owner still does every
