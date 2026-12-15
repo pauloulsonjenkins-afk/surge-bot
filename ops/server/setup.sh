@@ -63,6 +63,7 @@ done
 
 install -m 644 "$HERE/goalbrew-engine.service" "$HERE/goalbrew-site.service" /etc/systemd/system/
 install -m 755 "$HERE/receive-release.sh" /usr/local/bin/goalbrew-receive-release
+install -m 755 "$HERE/set-setting.sh" /usr/local/bin/goalbrew-set
 sed "s/__DOMAIN__/$DOMAIN/" "$HERE/Caddyfile" >/etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable goalbrew-engine goalbrew-site

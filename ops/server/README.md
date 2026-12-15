@@ -10,6 +10,8 @@ The setup for running GoalBrew on one Ubuntu 24.04 server (the plan and its reas
 | `Caddyfile` | `/etc/caddy/Caddyfile` | HTTPS; `/engine/*` to the engine (prefix removed, as App Platform did), the rest to the site |
 | `receive-release.sh` | `/usr/local/bin/goalbrew-receive-release` | builds a release beside the running one, then switches and restarts |
 | `deploy.sh` | run on the owner's PC | sends the committed code to the server |
+| `set-setting.sh` | `/usr/local/bin/goalbrew-set` | saves one secret setting, never printing it (`goalbrew-set engine NAME ...`) |
+| `set-settings.ps1` | run on the owner's PC | a Windows box to paste secrets into (the app's terminal won't paste into a hidden prompt), sent to `goalbrew-set` |
 | `engine.env.example`, `site.env.example` | `/etc/goalbrew/*.env` | the settings, names only; the owner fills in the values |
 
 ## This PC's SSH access
@@ -32,8 +34,14 @@ git -c core.autocrlf=false archive --format=tar HEAD ops/server | ssh goalbrew "
 ssh goalbrew "bash /root/goalbrew-setup/ops/server/setup.sh <web address>"
 ```
 
-Then the owner fills in the settings (`ssh goalbrew` then `nano /etc/goalbrew/engine.env` and `site.env`, or the
-DigitalOcean web console), and `bash ops/server/deploy.sh` builds and starts everything.
+Then the owner fills in the secret settings with the paste box, e.g.
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\server\set-settings.ps1 engine SPACES_ACCESS_KEY_ID SPACES_SECRET_ACCESS_KEY site ADMIN_PASSWORD
+```
+
+and `bash ops/server/deploy.sh` builds and starts everything. (Not the Run button with `Get-Clipboard | ssh ...`: Run
+puts the command itself on the clipboard first.)
 
 ## Rehearsal only: no notifications to the phone
 
