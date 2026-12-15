@@ -11,8 +11,10 @@ nothing on the live system has changed yet.
    a DuckDNS name can replace it later (rerun `setup.sh <new address>`).
 
 **Progress (15 Dec 2026):** the server exists (droplet `goalbrew`, London, 206.189.16.155, $12/month), `setup.sh` has
-run, and the code is built on it. The site answers at https://206-189-16-155.sslip.io; the engine waits for its
-settings (step 2.2).
+run, and the code is built on it. The site answers at https://206-189-16-155.sslip.io. Rehearsal running since
+09:07: the engine restored a copy of the live backup (`rehearsal/engine.db`, its own lease), backs up only there, and
+matched live (20,307 alerts, 25,032 picks); about 700 MB of 2 GB in use; the owner signed in on a phone-sized screen.
+Push services are blocked in `/etc/hosts` until the move (step 3.3).
 2. **No paid backup storage**: backups move from the $5 Space to a free S3-style store. Suggested: Backblaze B2 (10 GB
    free; check it still asks no card for that). The Space is kept only until the move is done (see step 4).
 3. **Claude does the setup** over SSH from this PC (key `~/.ssh/goalbrew_ed25519`). The owner still does every
