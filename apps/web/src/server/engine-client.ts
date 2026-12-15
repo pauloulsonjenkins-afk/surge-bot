@@ -1308,8 +1308,10 @@ export interface PushState {
 
 export async function fetchPushState(): Promise<PushState> {
   const [state, focus] = await Promise.all([
-    engineCall<Omit<PushState, "focused">>("/internal/push", "notification settings"),
-    engineCall<{ focused: boolean }>("/internal/push-focus", "notification settings"),
+    // 20 s, not the usual 8: the engine's thread has stalled for 10-14 s at times (Ops Watch, 6-8 Dec 2026), and when this
+    // read timed out the Notifications card had no key, so "Turn on for this device" stayed greyed out with no reason given.
+    engineCall<Omit<PushState, "focused">>("/internal/push", "notification settings", { timeoutMs: 20_000 }),
+    engineCall<{ focused: boolean }>("/internal/push-focus", "notification settings", { timeoutMs: 20_000 }),
   ]);
   return { ...state, focused: focus.focused };
 }
