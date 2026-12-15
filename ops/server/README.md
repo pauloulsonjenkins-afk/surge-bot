@@ -14,12 +14,13 @@ The setup for running GoalBrew on one Ubuntu 24.04 server (the plan and its reas
 
 ## This PC's SSH access
 
-The key is `~/.ssh/goalbrew_ed25519` (made 9 Dec 2026; the public half is added to the server when it's created).
-`~/.ssh/config` gets, once the server's address is known:
+The key is `~/.ssh/goalbrew_ed25519` (made 9 Dec 2026; in DigitalOcean as `goalbrew-server-access`).
+The server (15 Dec 2026): droplet `goalbrew`, 206.189.16.155, web address `206-189-16-155.sslip.io`.
+`~/.ssh/config` has:
 
 ```
 Host goalbrew
-  HostName <server IP>
+  HostName 206.189.16.155
   User root
   IdentityFile ~/.ssh/goalbrew_ed25519
 ```

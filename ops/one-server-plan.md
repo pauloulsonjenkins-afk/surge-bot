@@ -7,6 +7,12 @@ nothing on the live system has changed yet.
 ## Decided (owner, 9 Dec 2026)
 
 1. **A free web address**: a DuckDNS subdomain (e.g. `goalbrew-oj.duckdns.org`), with HTTPS from the server itself.
+   Done instead (15 Dec): `206-189-16-155.sslip.io`, a free address made from the server's IP that needs no account;
+   a DuckDNS name can replace it later (rerun `setup.sh <new address>`).
+
+**Progress (15 Dec 2026):** the server exists (droplet `goalbrew`, London, 206.189.16.155, $12/month), `setup.sh` has
+run, and the code is built on it. The site answers at https://206-189-16-155.sslip.io; the engine waits for its
+settings (step 2.2).
 2. **No paid backup storage**: backups move from the $5 Space to a free S3-style store. Suggested: Backblaze B2 (10 GB
    free; check it still asks no card for that). The Space is kept only until the move is done (see step 4).
 3. **Claude does the setup** over SSH from this PC (key `~/.ssh/goalbrew_ed25519`). The owner still does every

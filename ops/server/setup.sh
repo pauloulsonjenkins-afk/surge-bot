@@ -10,6 +10,8 @@ DOMAIN="${1:?Give the web address, e.g. bash setup.sh goalbrew-oj.duckdns.org}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 export DEBIAN_FRONTEND=noninteractive
+# A new server runs its own first updates at boot: wait for them rather than fail on the package lock.
+echo 'DPkg::Lock::Timeout "900";' >/etc/apt/apt.conf.d/51goalbrew-wait-for-lock
 apt-get update
 apt-get -y upgrade
 apt-get -y install ca-certificates curl gnupg build-essential python3 unattended-upgrades ufw debian-keyring debian-archive-keyring apt-transport-https
@@ -45,7 +47,7 @@ fi
 
 # Caddy: HTTPS for the web address (it fetches and renews the certificate itself).
 if ! command -v caddy >/dev/null; then
-  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt >/etc/apt/sources.list.d/caddy-stable.list
   apt-get update
   apt-get -y install caddy
