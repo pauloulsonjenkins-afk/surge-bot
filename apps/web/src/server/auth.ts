@@ -102,8 +102,8 @@ export async function checkPassword(candidate: string): Promise<boolean> {
   const expected = process.env.ADMIN_PASSWORD;
   if (!expected) {
     throw new Error(
-      "ADMIN_PASSWORD is not set. Add it as a secret env var in the App Platform " +
-        "dashboard for the web service before the admin gate can accept a login."
+      "ADMIN_PASSWORD is not set. Add it to /etc/goalbrew/site.env on the server " +
+        "(ops/server/set-settings.ps1) before the admin gate can accept a login."
     );
   }
   const key = await hmacKey(getSecret());

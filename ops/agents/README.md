@@ -11,14 +11,15 @@ Every report goes as a comment on the **Agent log** issue in this repo. Each run
 The owner's decisions go there too, one line each.
 
 ## What the agents can and can't touch
-- Read: `GET /api/agent/{today,winloss,strategies,live,dates}` with the `X-Agent-Key` header, and DigitalOcean deploys and run logs (read-only token).
+- Read: `GET /api/agent/{today,winloss,strategies,live,dates}` with the `X-Agent-Key` header, and the public `/engine/health`. No access to the server itself (since the move to one server, 15 Dec 2026).
 - Never: PUT/POST/DELETE, `advice/apply`, Live/Sim, stakes, limits, redeploy, roll back, sign in. `/api/agent` exports GET only, so other methods get 405.
 
 ## One-time setup (owner)
-1. Pick a random key of 24+ characters. In DigitalOcean, add `AGENT_READ_KEY` (Encrypted) to the **surge-bot-admin** component, then deploy.
-2. Save the same key for the agents through Claude's secure credential form: host `seashell-app-z8xl5.ondigitalocean.app`, header `X-Agent-Key`.
-3. Create a DigitalOcean API token with read access to Apps only. Save it through the same form for host `api.digitalocean.com` (Bearer).
-4. To revoke: change or delete `AGENT_READ_KEY` in DigitalOcean, and delete the DigitalOcean token.
+1. `AGENT_READ_KEY` is in `/etc/goalbrew/site.env` on the server (moved there from App Platform on 15 Dec 2026). To set a
+   new one: `powershell -NoProfile -ExecutionPolicy Bypass -File ops\server\set-settings.ps1 site AGENT_READ_KEY`.
+2. Save the same key for the agents through Claude's secure credential form: host `206-189-16-155.sslip.io`, header `X-Agent-Key`.
+3. (The DigitalOcean API token for Apps is no longer used: delete it in DigitalOcean.)
+4. To revoke: set a new `AGENT_READ_KEY` as in step 1.
 
 ## The 31 Dec pass/fail
 PASS if Live profit from 1 Nov to 31 Dec is above the running costs for those two months (DigitalOcean $24/month + £45/month),

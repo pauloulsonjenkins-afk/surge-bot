@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Ask the engine how it is
         env:
-          HEALTH_URL: https://seashell-app-z8xl5.ondigitalocean.app/engine/health
+          HEALTH_URL: https://206-189-16-155.sslip.io/engine/health
         run: |
           set -u
           problems() {

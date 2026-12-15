@@ -82,9 +82,6 @@ function QrCode({ url }: { url: string }) {
   );
 }
 
-/** DigitalOcean's page for the engine's settings, where TELEGRAM_SESSION is kept. */
-const ENGINE_SETTINGS_URL = "https://cloud.digitalocean.com/apps/82fe2655-1667-41c3-b8f6-a8857eb84de7/settings/surge-bot-apps-web";
-
 /** The new login and what to do with it, in plain steps: without them the engine forgets it at the next restart. */
 function SaveSession({ sessionString, chatId }: { sessionString: string; chatId: string | null }) {
   const [copied, setCopied] = useState(false);
@@ -94,17 +91,14 @@ function SaveSession({ sessionString, chatId }: { sessionString: string; chatId:
       <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-ink-muted">
         <li>Copy GoalBrew’s new Telegram key below.</li>
         <li>
-          Open{" "}
-          <a href={ENGINE_SETTINGS_URL} target="_blank" rel="noreferrer" className="text-accent underline">
-            the engine’s settings in DigitalOcean
-          </a>{" "}
-          (seashell-app → Settings → surge-bot-apps-web), then Environment Variables → Edit.
+          On your PC, in the surge-bot folder, run{" "}
+          <code className="break-all">powershell -NoProfile -ExecutionPolicy Bypass -File ops\server\set-settings.ps1 engine TELEGRAM_SESSION</code>{" "}
+          and paste the key into the box it opens.
         </li>
-        <li>Find TELEGRAM_SESSION, replace its value with the copied key, and press Save.</li>
         {chatId && <li>Check TELEGRAM_SOURCE_CHAT_ID is {chatId}; change it only if it isn’t.</li>}
       </ol>
       <p className="mt-2 text-xs text-ink-muted">
-        DigitalOcean then restarts the engine with the new key (about 4 minutes). Alerts keep coming in meanwhile. Keep the key private:
+        The engine keeps using this login until its next restart, then reads the saved key. Restart it when no matches are in play (about a minute without alerts). Keep the key private:
         it lets anyone read this Telegram account.
       </p>
       <textarea

@@ -1,6 +1,6 @@
 /**
- * Minimal timestamped logger. DigitalOcean App Platform captures stdout/stderr
- * and shows it under the component's "Runtime Logs" tab.
+ * Minimal timestamped logger. On the server systemd keeps stdout/stderr in its
+ * journal: `journalctl -u goalbrew-engine`.
  */
 function stamp(): string {
   return new Date().toISOString();

@@ -3,8 +3,12 @@
 What to do when something needs doing or goes wrong. Written 12 Nov 2026 from the code and from what has actually
 happened; where a step has not been tried it says so. Standing rules are in `CLAUDE.md` and come first.
 
-Live site: https://seashell-app-z8xl5.ondigitalocean.app
-Health page (public, read-only): https://seashell-app-z8xl5.ondigitalocean.app/engine/health
+Live site: https://206-189-16-155.sslip.io
+Health page (public, read-only): https://206-189-16-155.sslip.io/engine/health
+
+**Since 15 Dec 2026 GoalBrew runs on one DigitalOcean droplet, not App Platform** (`ops/one-server-plan.md`,
+`ops/server/README.md`). Where this runbook says "DigitalOcean → seashell-app", the app no longer exists: read the
+server notes in sections 4, 5 and 8 instead.
 
 ## 1. Is it working? (30 seconds)
 
@@ -47,6 +51,11 @@ Not yet followed end to end by the owner from this page. Do it once on a quiet d
 
 ## 4. Deploying
 
+**On the server (from 15 Dec 2026):** a push deploys nothing. `bash ops/server/deploy.sh` sends the committed code,
+builds it beside the running release, then restarts the site and the engine. The engine stops (uploading its last
+copy) and starts again on the same database: about a minute without alerts, so deploy when no matches are in play.
+The App Platform notes below are history; the hand-over they describe is what made the move itself safe.
+
 - A push to `main` that touches anything under `apps/` rebuilds the site and the engine, and the engine restarts,
   even when only the site changed. A push that only added a file under `.github/` did not rebuild anything
   (12 Nov 2026); treat any other push as a restart until it has been seen not to be.
@@ -84,8 +93,9 @@ Not yet followed end to end by the owner from this page. Do it once on a quiet d
 
 ## 5. A bad deploy
 
-DigitalOcean → seashell-app → Activity → pick the last good deployment → Rollback. The owner does this (it needs the
-DigitalOcean sign-in). The database is not rolled back with the code: it restores from the backup Space as usual.
+On the server the last three releases are kept in `/opt/goalbrew/releases/`. To go back: `ssh goalbrew`, then
+`ls -t /opt/goalbrew/releases`, `ln -sfn /opt/goalbrew/releases/<previous> /opt/goalbrew/current` and
+`systemctl restart goalbrew-site goalbrew-engine`. The database is not rolled back with the code.
 
 ## 6. Restoring the database
 
@@ -108,7 +118,10 @@ redeploying turns it off completely.
 
 ## 8. Secrets and where they live
 
-All are environment variables in DigitalOcean, set and changed only by the owner. None is in the repository.
+All are in `/etc/goalbrew/engine.env` and `/etc/goalbrew/site.env` on the server (since 15 Dec 2026), set and changed
+only by the owner with `ops/server/set-settings.ps1` (a paste box; a site setting restarts the site, an engine
+setting takes effect at the engine's next restart). None is in the repository. "Redeploy" below now means restarting
+that service.
 
 | Variable | Component | What it is | To change it |
 |---|---|---|---|

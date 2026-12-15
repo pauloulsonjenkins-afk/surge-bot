@@ -17,7 +17,7 @@ It reads a small read-only summary from GoalBrew. Tap the left half to refresh i
 2. In DigitalOcean, open the app → **web** component → Environment variables. Add **`WIDGET_KEY`** with that value, mark it encrypted, then save and wait for the redeploy.
 3. Your widget address is then:
    ```
-   https://seashell-app-z8xl5.ondigitalocean.app/api/widget?key=YOUR_KEY
+   https://206-189-16-155.sslip.io/api/widget?key=YOUR_KEY
    ```
    Open it in your phone's browser once. You should see figures like `"status":"On"` and `"livePL":"+£3.20"`.
 
@@ -69,7 +69,7 @@ If a tap does nothing, open that tap area (the last two items, "Tap left: refres
    2. **+** → **Shape** (a rectangle). In **Shape**, set width to half the widget's width and height to its full height. In **Paint**, set the colour to fully transparent (`#00000000`). In **Position**, set the anchor to **Left**.
    3. Its **Touch** → **+** → action **Kustom Action** → **Refresh**. A tap there fetches the figures again straight away.
    4. **+** → another **Shape**, the same size and transparent, anchored **Right**.
-   5. Its **Touch** → **+** → action **Launch App** → **GoalBrew** (the app installed from Chrome's "Add to home screen"). If GoalBrew isn't in the list, use **Open Link** → `https://seashell-app-z8xl5.ondigitalocean.app/more/admin/today` instead.
+   5. Its **Touch** → **+** → action **Launch App** → **GoalBrew** (the app installed from Chrome's "Add to home screen"). If GoalBrew isn't in the list, use **Open Link** → `https://206-189-16-155.sslip.io/more/admin/today` instead.
    6. Keep both shapes at the **bottom of the items list** (drag them down), so they sit on top of the text and catch the taps.
 7. Save (the disk icon, top right).
 

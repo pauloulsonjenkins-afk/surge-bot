@@ -17,7 +17,7 @@ import zipfile
 from PIL import Image, ImageDraw
 
 W, H = 976, 458  # the editor canvas: a 4x2 widget
-TODAY = "https://seashell-app-z8xl5.ondigitalocean.app/more/admin/today"
+TODAY = "https://206-189-16-155.sslip.io/more/admin/today"
 
 
 def field(name: str) -> str:
@@ -185,7 +185,7 @@ preset = {
                 "index": 1,
                 "type": "TEXT",
                 "title": "gb",
-                "description": "Your widget address: https://seashell-app-z8xl5.ondigitalocean.app/api/widget?key=YOUR_KEY",
+                "description": "Your widget address: https://206-189-16-155.sslip.io/api/widget?key=YOUR_KEY",
                 "value": "PASTE YOUR WIDGET ADDRESS HERE",
             }
         },
