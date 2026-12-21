@@ -14,3 +14,4 @@ tools/horse-import/debug/
 tools/horse-import/*.log
 tools/horse-import/last_run.json
 __pycache__/
+tools/horse-tracker/work/
