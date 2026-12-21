@@ -6,6 +6,20 @@ import { Card, PageHeader } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { QueryError } from "@/components/ui/QueryError";
 import { useHorseBets, type HorseBet, type HorseTipLogEntry, type HorseTipResult } from "@/queries/use-horses";
+import { betsCsv, tipsCsv } from "@/lib/horse-csv";
+
+/** Saves CSV text as a file on the device (the owner, 21 Dec 2026: horse stats to take elsewhere). */
+function saveCsv(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+const ukToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 
 const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const dayLabel = (d: string) => dayFmt.format(new Date(`${d}T12:00:00Z`));
@@ -111,6 +125,23 @@ export default function HorseLogPage() {
               <p className={`mt-1 text-lg font-semibold tabular-nums ${profit >= 0 ? "text-hit" : "text-loss"}`}>{profit >= 0 ? "+" : ""}{profit.toFixed(2)} points <span className="text-xs font-normal text-ink-muted">on {staked} staked ({staked > 0 ? `${profit >= 0 ? "+" : ""}${((profit / staked) * 100).toFixed(1)}%` : "–"})</span></p>
               <p className="text-xs text-ink-muted">{winners} winners from {looked} horses found. 1 point to win, or 1 each way, at Betfair starting price less 2% commission. This is the tips&apos; own record, not what your bets returned.</p>
             </>)}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => saveCsv(`goalbrew-horse-bets-${ukToday()}.csv`, betsCsv(data.bets, data.days))}
+              className="rounded-md border border-line px-3 py-2 text-xs font-medium text-ink hover:bg-surface-2"
+            >
+              Download your bets (CSV)
+            </button>
+            <button
+              type="button"
+              onClick={() => saveCsv(`goalbrew-horse-tips-${ukToday()}.csv`, tipsCsv(data.tipLog, data.tipResults, data.bets))}
+              className="rounded-md border border-line px-3 py-2 text-xs font-medium text-ink hover:bg-surface-2"
+            >
+              Download every tip (CSV)
+            </button>
           </div>
 
           {repeats.length > 0 && (
