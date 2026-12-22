@@ -1,5 +1,44 @@
 # GoalBrew shutdown checklist (opened 22 Dec 2026)
 
+## DONE — 22 Dec 2026, 22:33–22:55
+
+| Step | Result |
+|---|---|
+| Final database snapshot + CSVs | `exports/goalbrew-final-2026-12-22/` (OneDrive). 46 tables, 2,651 bets, 304 horse bets, 26,745 alerts. Verified by reopening it. |
+| Legacy files rescued from the Space | `legacy-space-files/` — `surge.db` (11,089 evaluations, Sep 2026), `surge/surge.db` (431), plus state.json, stats.json, dashboard. Not in any other backup. |
+| Open Betfair exposure checked | **£0** — nothing stranded on the exchange. |
+| Engine + site stopped | 22:44, cleanly: final backup uploaded, Telegram disconnected. Services disabled so they cannot restart. **Betting stopped.** |
+| Space emptied | all 97 objects (6.55 GB) deleted. |
+| Space deleted | scheduled for scrubbing 5 Jan 2027. **Billing already stopped.** |
+| Droplet `goalbrew` destroyed | confirmed: SSH times out, health endpoint dead. |
+| Account swept | 0 droplets, 0 apps, 0 snapshots, 0 volumes. Nothing left billing. |
+| Health watch schedule removed | commit `d516100` — **local only, needs a push to take effect**. |
+
+### The DigitalOcean bill
+
+Estimated December balance **$36.26**, due **1 Jan 2027**, covering 1–22 Dec. That includes $12.34 of
+App Platform charges from before it was destroyed on the 15th. After that invoice: **$0**.
+
+## STILL TO DO (yours)
+
+- [ ] **Withdraw £38.78 from Betfair.**
+- [ ] **Cancel InPlayGuru** — part of the £45/month.
+- [ ] **Cancel API-Football** (dashboard.api-football.com → Subscription) — the other part, probably the bigger half.
+      Both are period subscriptions: cancelling stops the next renewal, and you keep access to what you have paid for.
+- [ ] **GitHub**: nothing to cancel on the Free plan. Check github.com/settings/billing for Copilot only.
+- [ ] Optional tidy: 7 Spaces access keys still exist at Spaces → Access Keys. They are useless now the bucket is
+      going, but they are credentials, so worth deleting.
+
+## Deliberately kept
+
+- **andytipster** — feeds the Horse tracker, which runs free and is unaffected by all of the above.
+- **The GitHub repo** — free, and it holds the code plus both reports.
+- **Horse tracker artifact + its two daily tasks** (PC 10:45, cloud 11:30) — still running, independent of the server.
+
+---
+
+## Original notes
+
 I cannot cancel any of these myself — every one sits behind your sign-in, and billing and account
 changes are yours to make. Below is exactly where to go, what it costs, and when each one ends.
 
