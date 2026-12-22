@@ -11,8 +11,8 @@
 name: Health watch
 
 on:
-  schedule:
-    - cron: "17 * * * *"
+  # Schedule removed 22 Dec 2026: the engine was stopped and the droplet destroyed, so there is
+  # nothing to watch. Left runnable by hand only, in case the engine ever comes back.
   workflow_dispatch:
 
 permissions: {}
