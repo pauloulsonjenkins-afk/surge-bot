@@ -1,3 +1,7 @@
+# RETIRED 22 Dec 2026: the goalbrew droplet was destroyed, so there is no server to save settings on.
+Write-Error "GoalBrew was retired on 22 Dec 2026: the server is destroyed. See ops/reports/shutdown-checklist.md."
+exit 1
+
 # Asks for secret settings in a small Windows box (pasting works there, and the value is never shown) and saves each
 # one on the server with goalbrew-set (set-setting.sh). Run on the owner's PC, from the repo:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File ops\server\set-settings.ps1 engine SPACES_ACCESS_KEY_ID SPACES_SECRET_ACCESS_KEY site ADMIN_PASSWORD

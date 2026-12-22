@@ -1,5 +1,9 @@
 # GoalBrew runbook
 
+> **RETIRED — 22 Dec 2026.** This runbook describes a live system that is switched off. GoalBrew's droplet, Space and App Platform app were all destroyed;
+> `ssh goalbrew`, https://206-189-16-155.sslip.io and the deploy script point at machines that no longer exist.
+> Kept for the record only. See `ops/reports/shutdown-checklist.md`.
+
 What to do when something needs doing or goes wrong. Written 12 Nov 2026 from the code and from what has actually
 happened; where a step has not been tried it says so. Standing rules are in `CLAUDE.md` and come first.
 

@@ -1,5 +1,9 @@
 # GoalBrew Today widget for Android (KWGT)
 
+> **RETIRED — 22 Dec 2026.** This widget read GoalBrew, which is switched off. GoalBrew's droplet, Space and App Platform app were all destroyed;
+> `ssh goalbrew`, https://206-189-16-155.sslip.io and the deploy script point at machines that no longer exist.
+> Kept for the record only. See `ops/reports/shutdown-checklist.md`.
+
 A home-screen widget showing the most important figures from the **Today** page:
 - betting on, off or paused
 - Live profit or loss today

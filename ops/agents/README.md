@@ -1,5 +1,9 @@
 # GoalBrew agent team: how it's wired
 
+> **RETIRED — 22 Dec 2026.** These agents read GoalBrew's API, which is gone. GoalBrew's droplet, Space and App Platform app were all destroyed;
+> `ssh goalbrew`, https://206-189-16-155.sslip.io and the deploy script point at machines that no longer exist.
+> Kept for the record only. See `ops/reports/shutdown-checklist.md`.
+
 | Agent | Definition | Model | When |
 |---|---|---|---|
 | Ops Watch | `.claude/agents/ops-watch.md` | Haiku | Daily 21:47 UK, and after every push |

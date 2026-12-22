@@ -1,5 +1,9 @@
 # Plan: GoalBrew on one small server (9 Dec 2026, owner's request)
 
+> **RETIRED — 22 Dec 2026.** This plan was completed, then the server it built was destroyed. GoalBrew's droplet, Space and App Platform app were all destroyed;
+> `ssh goalbrew`, https://206-189-16-155.sslip.io and the deploy script point at machines that no longer exist.
+> Kept for the record only. See `ops/reports/shutdown-checklist.md`.
+
 Goal: run the engine and the site on one rented server instead of DigitalOcean App Platform, to cut the monthly bill,
 without missing alerts or risking a bet being placed twice. The server files are ready in `ops/server/` (README there);
 nothing on the live system has changed yet.

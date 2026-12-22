@@ -1,5 +1,9 @@
 # GoalBrew server files
 
+> **RETIRED — 22 Dec 2026.** This server was destroyed. GoalBrew's droplet, Space and App Platform app were all destroyed;
+> `ssh goalbrew`, https://206-189-16-155.sslip.io and the deploy script point at machines that no longer exist.
+> Kept for the record only. See `ops/reports/shutdown-checklist.md`.
+
 The setup for running GoalBrew on one Ubuntu 24.04 server (the plan and its reasons: `ops/one-server-plan.md`).
 
 | File | Where it goes | What it does |
